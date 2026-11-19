@@ -1,0 +1,145 @@
+/* tau-lisp: a small, immutable-by-default Lisp-1.
+ *
+ * Inspired by sectorlisp's eval/apply core, extended with:
+ *   - pattern-matching let / lambda parameters / match / loop
+ *   - literals: '(list) `(quasi) [vector] #{set} {hash map}, ints and floats
+ *   - named closures: functions capture nothing; a call runs in the caller's
+ *     environment, and (with-closure C body...) runs body in closure C.
+ *
+ * Module map:
+ *   value.c      objects, symbols, errors, equality, persistent vectors
+ *   hamt.c       hash tries for maps and sets
+ *   print.c      printer
+ *   read.c       reader
+ *   eval.c       environments, patterns, quasiquote, eval/apply, loop/recur
+ *   prim_num.c   numbers (ints and floats)
+ *   prim_coll.c  lists, vectors, sets, maps, map/filter/foldl/foldr
+ *   prim_misc.c  equality, types, output, strings, errors, closures, apply
+ *   main.c       driver, load, prelude
+ *
+ * Dependencies point downward only (hamt.c and value.c use each other for
+ * equality and hashing of nested collections):
+ *   main -> prim_* -> eval -> read/print -> hamt <-> value
+ *
+ * Memory is managed by the Boehm GC.
+ */
+#ifndef TAU_H
+#define TAU_H
+
+#include <gc.h>
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdio.h>
+
+typedef struct V V;
+/* Primitives receive evaluated args and the caller's environment, so that
+ * functions they call back (map, filter, apply, ...) run in that env. */
+typedef V *(*Prim)(V *args, V *env);
+
+enum { T_NIL, T_TRUE, T_INT, T_FLT, T_SYM, T_STR, T_CONS, T_VEC, T_SET, T_MAP,
+       T_FN, T_PRIM, T_CLO, T_MAC, T_RECUR, T_NODE };
+
+struct V {
+  int t;
+  union {
+    long i;
+    double d;
+    struct { const char *name; V *gval; V *next; int form; } sym; /* form: special-form id */
+    const char *str;
+    struct { V *a, *d; } c;
+    /* Vector: n elements in e. The buffer holds cap slots and is shared
+     * between versions: *used is how many are filled, so a value whose
+     * n == *used may append in place without disturbing older versions, which
+     * only ever look at their own first n elements.
+     * Set and map: n entries in the hash trie at root (hamt.c). */
+    struct { int n, cap; V **e; int *used; V *root; } vec;
+    struct { V **k; } node; /* trie node: 16 slots */
+    struct { V *name, *params, *body; } fn;
+    struct { const char *name; Prim f; } prim;
+    struct { V *name, *env; } clo; /* env: alist of (sym . val) */
+  };
+};
+
+extern V Nil, True;
+#define NIL (&Nil)
+#define TRUE (&True)
+#define car(x) ((x)->c.a)
+#define cdr(x) ((x)->c.d)
+static inline int iscons(V *x) { return x->t == T_CONS; }
+static inline int iskw(V *x) { return x->t == T_SYM && x->sym.name[0] == ':'; }
+static inline int isnum(V *x) { return x->t == T_INT || x->t == T_FLT; }
+static inline V *boolv(int b) { return b ? TRUE : NIL; }
+
+/* special forms, dispatched by sym.form */
+enum { F_NONE, F_QUOTE, F_QQ, F_IF, F_COND, F_AND, F_OR, F_DO, F_LET, F_LAMBDA,
+       F_MACRO, F_DEF, F_CLOSURE, F_WITH, F_RECUR, F_LOOP, F_MATCH };
+
+/* special-form and reader symbols */
+extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_if, *S_cond, *S_let, *S_fn,
+    *S_define, *S_macro, *S_loop, *S_recur, *S_do, *S_match, *S_and, *S_or,
+    *S_closure, *S_with, *S_amp, *S_under, *S_when, *S_else;
+
+/* value.c */
+extern jmp_buf *errjmp;
+_Noreturn void die(const char *fmt, ...);
+V *mk(int t);
+V *cons(V *a, V *d);
+/* Build a list front to back:  V *h = NIL, **t = &h;  t = push(t, x); ... */
+static inline V **push(V **t, V *x) { *t = cons(x, NIL); return &cdr(*t); }
+V *list2(V *a, V *b);
+V *num(long i);
+V *flt(double d);
+V *str(const char *s);
+V *coll(int t, int n);
+V *intern(const char *name);
+void init_symbols(void);
+int equal(V *a, V *b);
+V *vcopy(V *c, int n);
+V *vec_push(V *v, V *x);
+V *seq(V *c);
+V *coll_get(V *c, V *k, V *dflt); /* (get c k dflt); also used to call collections */
+const char *tname(V *x);
+void defprim(const char *name, Prim f);
+
+/* hamt.c: maps and sets (a set stores each element as its own value) */
+uint64_t hash(V *x);
+V *hm_find(V *c, V *k); /* entry (key . value), or NULL */
+V *set_add(V *s, V *x);
+V *set_del(V *s, V *x);
+V *map_put(V *m, V *k, V *val);
+V *map_del(V *m, V *k);
+V **entries(V *c); /* vector: elems; set: elems; map: k0 v0 k1 v1 ...; count is vec.n */
+
+/* print.c */
+void print(V *x, FILE *f, int readable);
+char *vstr(V *x);                                  /* readable text of one value */
+char *join(V *list, int readable, const char *sep); /* printed elements of a list */
+
+/* read.c */
+typedef struct { FILE *f; int line; } Rd;
+extern V *eof_marker;
+V *read1(Rd *r);
+
+/* eval.c */
+V *eval(V *x, V *env);
+V *apply(V *f, V *args, V *env);
+V *bind(V *s, V *val, V *env);
+
+/* primitives: PRIM(p_foo) { ... } defines one, with args a and caller env */
+#define PRIM(name) static V *name(V *a, __attribute__((unused)) V *env)
+static inline V *arg(V **a, const char *who) {
+  if (!iscons(*a)) die("%s: too few arguments", who);
+  V *x = car(*a);
+  *a = cdr(*a);
+  return x;
+}
+static inline long iarg(V **a, const char *who) {
+  V *x = arg(a, who);
+  if (x->t != T_INT) die("%s: expected an integer, got %s", who, tname(x));
+  return x->i;
+}
+void init_prim_num(void);
+void init_prim_coll(void);
+void init_prim_misc(void);
+
+#endif

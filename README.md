@@ -1,0 +1,383 @@
+# tau-lisp
+
+A small, immutable-by-default Lisp-1 written in C11. It was inspired by
+[sectorlisp](https://github.com/jart/sectorlisp)'s eval/apply core, and adds:
+
+- pattern matching in `let`, `loop`, function parameters, and `match`
+- literals for vectors `[...]`, sets `#{...}`, and hash maps `{...}`
+- **named closures**: functions capture nothing, and you choose the
+  environment a call runs in with `with-closure`
+- tail-call elimination and Clojure-style `loop` / `recur`
+- integers and floats
+
+```lisp
+(defun area (shape)
+  (match shape
+    ({:type :circle :r r} (* pi r r))
+    ({:type :rect :w w :h h} (* w h))))
+
+(print (map area [{:type :circle :r 1.0} {:type :rect :w 3 :h 4}]))
+;; [3.141592653589793 12]
+```
+
+## Building and running
+
+Requirements: a C11 compiler, GNU Make, and the Boehm GC (`libgc`).
+
+```sh
+make              # builds ./tau
+make test         # runs tests/test.tl against tests/expected.txt
+make bench        # micro-benchmarks
+./tau             # REPL (use `rlwrap ./tau` for line editing)
+./tau a.tl b.tl   # runs files in order; stops at the first error
+```
+
+## Syntax
+
+| Form | Meaning |
+|---|---|
+| `42`, `-7` | integer (64-bit) |
+| `1.5`, `-0.25`, `1e3` | float (double) |
+| `"text"` | string; escapes `\n`, `\t`, `\"`, `\\` |
+| `foo`, `+`, `list->vec` | symbol |
+| `:name` | keyword (evaluates to itself) |
+| `nil`, `t` (`true`) | false/empty, and true. `nil` is the only false value |
+| `(a b c)`, `(a . b)` | list, dotted pair |
+| `[1 2 3]` | vector |
+| `#{1 2 3}` | set |
+| `{:a 1 :b 2}` | hash map |
+| `'x` | `(quote x)` |
+| `` `x ``, `,x`, `,@x` | quasiquote, unquote, unquote-splicing |
+| `; ...` | comment to end of line |
+
+Elements of vector, set, and map literals are evaluated: `[1 (+ 1 1)]` gives
+`[1 2]`. Quoting a literal keeps it as written. Quasiquote works inside every
+kind of literal:
+
+```lisp
+(def x 5)
+`(a ,x ,@(list 1 2))   ; (a 5 1 2)
+`[v ,x ,@[7 8]]        ; [v 5 7 8]
+`{:k ,x}               ; {:k 5}
+`#{,x 6}               ; #{5 6}
+```
+
+## Immutability
+
+There is no assignment. Every collection operation returns a new value and
+leaves the original unchanged:
+
+```lisp
+(def v [1 2 3])
+(assoc v 0 :z)   ; [:z 2 3]
+v                ; [1 2 3]
+```
+
+`def` binds a top-level name. It is meant for definitions, and redefining a
+name is allowed so that the REPL stays usable. Special-form names (`if`,
+`loop`, `let`, ...) cannot be redefined.
+
+## Definitions and functions
+
+```lisp
+(def name expr)                      ; top-level binding
+(lambda (params) body...)            ; anonymous function
+(lambda name (params) body...)       ; function that can refer to itself as `name`
+(defun name (params) body...)        ; = (def name (lambda name (params) body...))
+(defmacro name (params) body...)     ; = (def name (macro name (params) body...))
+```
+
+Parameter lists are patterns (see below), so destructuring works directly:
+
+```lisp
+(defun swap ([a b]) [b a])
+(defun total ((x & xs) acc) ...)
+(lambda (& args) args)               ; variadic
+```
+
+Macros receive their arguments unevaluated. The form they return is then
+evaluated in place. Macros are not hygienic.
+
+```lisp
+(defmacro unless (c & body) `(if ,c nil (do ,@body)))
+```
+
+## Special forms
+
+| Form | Description |
+|---|---|
+| `(quote x)` | `x`, unevaluated |
+| `(if c then [else])` | conditional |
+| `(cond (test body...) ... (else body...))` | multi-way conditional |
+| `(and a b ...)`, `(or a b ...)` | short-circuit; returns the deciding value |
+| `(do e1 e2 ...)` | sequence; returns the last value |
+| `(let ((pat expr) ...) body...)` | sequential pattern bindings |
+| `(match e (pat [:when guard] body...) ...)` | first matching clause wins |
+| `(loop ((pat init) ...) body...)` | loop with pattern bindings |
+| `(recur e ...)` | restart the nearest `loop`, otherwise the enclosing function |
+| `(lambda ...)`, `(macro ...)` | function and macro values |
+| `(def name expr)` | top-level definition |
+| `(closure [name] ((pat expr) ...))` | create a named closure |
+| `(with-closure C body...)` | evaluate `body` in closure `C` |
+
+## Pattern matching
+
+`let`, `loop`, function parameters, and `match` all use the same patterns:
+
+| Pattern | Matches |
+|---|---|
+| `x` | anything, and binds it to `x` |
+| `_` | anything, binds nothing |
+| `42`, `"s"`, `:kw`, `nil`, `t` | an equal value |
+| `'sym`, `'(a b)` | the quoted value |
+| `(p1 p2)` | a list of exactly two elements |
+| `(p1 & rest)`, `(p1 . rest)` | a list of at least one element; `rest` gets the tail |
+| `[p1 p2]`, `[p1 & rest]` | a vector; `rest` is bound to a vector |
+| `{:k p ...}` | a map that contains each listed key, with each value matching its pattern |
+
+Patterns nest:
+
+```lisp
+(let (((a b & rest) '(1 2 3 4))
+      ([c _ d]      [10 20 30])
+      ({:name n}    {:name "ada" :age 36}))
+  (list a b rest c d n))       ; (1 2 (3 4) 10 30 "ada")
+```
+
+In `let`, a pattern that fails to match is an error. In `match`, it moves on
+to the next clause. A `:when` guard runs with the clause's bindings in scope:
+
+```lisp
+(defun classify (x)
+  (match x
+    (0 :zero)
+    ([_ _] :pair)
+    ({:type :circle :r r} (* 3 r r))
+    (n :when (< n 0) :negative)
+    (_ :other)))
+```
+
+Set patterns are not supported.
+
+## Named closures and scope
+
+**Functions capture nothing when they are created.** Where a function finds its
+free variables depends on how it is called:
+
+- **A plain call** runs the function in the *caller's* environment, extended
+  with its parameters. In other words, scope is dynamic.
+- **`(with-closure C (f args))`** evaluates the call in closure `C` only. The
+  caller's local variables are not visible. If `f` needs a symbol that `C` does
+  not bind, the call raises `unbound symbol`.
+
+In both cases, symbols that are not bound locally fall back to top-level `def`
+definitions, so `+`, `map`, and your own `defun`s are always visible.
+
+```lisp
+(defun scaled (v) (* v factor))     ; factor is free
+
+(def factor 100)
+(scaled 2)                          ; 200  (top-level factor)
+(let ((factor 3)) (scaled 2))       ; 6    (caller's binding)
+
+(closure tripler ((factor 3)))
+(closure tenx ((factor 10) (offset 1)))
+(with-closure tripler (scaled 2))                ; 6
+(with-closure tenx (+ offset (scaled 2)))        ; 21
+
+(defun needs-y () (+ y 1))
+(with-closure tripler (needs-y))    ; error: unbound symbol: y
+```
+
+Closures are values:
+
+| Function | Description |
+|---|---|
+| `(closure name ((pat expr) ...))` | define a named closure (bindings are patterns) |
+| `(closure ((pat expr) ...))` | anonymous closure |
+| `(extend-closure C {:sym val ...})` | a new closure with extra or overriding bindings |
+| `(closure->map C)` | the closure's bindings as a map |
+
+```lisp
+(with-closure (extend-closure tenx {:factor 7}) (scaled 2))   ; 14
+```
+
+**Consequence:** because a function does not capture its defining environment,
+a lambda returned from a function does not remember that function's locals:
+
+```lisp
+(defun adder (n) (lambda (x) (+ x n)))
+((adder 1) 2)        ; error: unbound symbol: n
+```
+
+To use such a function, give it the bindings it needs through a closure:
+`(with-closure (closure ((n 1))) ((adder 0) 2))`.
+
+## Tail calls and `loop` / `recur`
+
+Every tail position (in `if`, `cond`, `and`, `or`, `do`, `let`, `match`,
+`with-closure`, and function bodies) is evaluated iteratively. Tail calls,
+including mutually recursive ones, run in constant stack space.
+
+`recur` re-enters the nearest `loop`. Outside any `loop`, it re-enters the
+enclosing function. Its arguments are matched against the loop's binding
+patterns, or against the function's parameters:
+
+```lisp
+(loop ((i 0) (acc []))
+  (if (= i 5) acc (recur (+ i 1) (conj acc (* i i)))))     ; [0 1 4 9 16]
+
+(defun count-down (n acc)
+  (if (= n 0) acc (recur (- n 1) (+ acc 1))))
+
+(loop (((x & xs) '(1 2 3 4)) (sum 0))
+  (if (= xs nil) (+ sum x) (recur xs (+ sum x))))           ; 10
+```
+
+A `recur` that is not in tail position is an error.
+
+## Numbers
+
+Arithmetic stays in integers until a float is involved.
+
+| Function | Notes |
+|---|---|
+| `+ - * /` | variadic. `(- x)` negates. `/` returns an int when the division is exact, otherwise a float: `(/ 6 3)` gives `2`, `(/ 1 2)` gives `0.5` |
+| `quot`, `mod` | integer quotient. `mod` also works on floats |
+| `< > <= >=` | numeric comparison chains; ints and floats mix freely |
+| `==` | numeric equality: `(== 1 1.0)` is `t` |
+| `float`, `int` | convert (`int` truncates toward zero) |
+| `floor ceil round abs` | the first three return ints |
+| `sqrt exp log sin cos tan atan` | return floats |
+| `pow` | exact for a non-negative integer exponent, otherwise a float |
+| `pi` | constant |
+
+## Equality and types
+
+- `(= a b ...)` is structural equality. Sets and maps compare without regard to
+  order. Ints and floats are never `=`: `(= 1 1.0)` is `nil`. Use `==` for
+  numbers.
+- `(not x)`, `(atom? x)`
+- `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
+  :vector :set :map :fn :closure :macro`.
+
+## Collections
+
+| Function | Description |
+|---|---|
+| `cons car cdr list` | pairs and lists (`car`/`cdr` of `nil` is `nil`) |
+| `vector`, `hash-set`, `hash-map` | constructors |
+| `(count c)` | length of a list, vector, set, map, or string |
+| `(get c k [default])` | vector or list index, map key, or set member |
+| `(c k)` | collections are callable: `([1 2 3] 0)`, `({:a 1} :a)`, `(#{1} 1)` |
+| `(contains? c k)` | vector index, map key, or set member |
+| `(assoc c k v ...)` | map put, or vector set (index = count appends) |
+| `(dissoc m k ...)`, `(disj s x ...)` | remove map keys or set members |
+| `(conj c x ...)` | list: prepend; vector: append; set: add; map: add `[k v]` |
+| `keys`, `vals` | lists of a map's keys and values |
+| `(seq c)` | any collection as a list; a map gives `[k v]` entries |
+| `reverse` | reversed list |
+| `(range end)`, `(range start end [step])` | list of integers |
+
+### `cons` versus `conj`
+
+`cons` always builds a pair, whatever its second argument is, so `car` and
+`cdr` take apart exactly what `cons` put together. `conj` adds elements to a
+collection and returns a collection of the same kind, adding where it is cheap
+for that kind:
+
+| `x` | `(cons 0 x)` | `(conj x 0)` |
+|---|---|---|
+| `'(1 2)` | `(0 1 2)` | `(0 1 2)` |
+| `[1 2]` | `(0 . [1 2])` | `[1 2 0]` |
+| `#{1 2}` | `(0 . #{1 2})` | `#{0 1 2}` |
+| `{:a 1}` | `(0 . {:a 1})` | error: map entries must be `[k v]`; `(conj {:a 1} [:b 2])` gives `{:a 1 :b 2}` |
+
+On lists, `conj` is `cons` with the arguments flipped (and it accepts several
+elements). Use `cons` to build lists and code, and `conj` in code that works
+on any collection, for example `(foldl conj #{} xs)`.
+
+### Higher-order functions
+
+| Function | Description |
+|---|---|
+| `(map f c ...)` | apply `f` element-wise; stops at the shortest collection |
+| `(filter pred c)` | keep the elements where `pred` is true |
+| `(foldl f init c)` | `(f (f (f init x1) x2) x3)` |
+| `(foldr f init c)` | `(f x1 (f x2 (f x3 init)))` |
+| `(apply f a ... coll)` | call `f` with the spread arguments |
+
+Maps and sets iterate (and print) in **hash order**, not insertion order:
+`{:a 1 :b 2}` may print as `{:b 2 :a 1}`. The order is the same on every run.
+
+`map` and `filter` keep the shape of their (first) collection: lists stay
+lists, vectors stay vectors, sets stay sets. A map is traversed as `[k v]`
+entries: `filter` on a map returns a map, and `map` on a map returns a list.
+
+```lisp
+(map + [1 2 3] [10 20 30 40])                  ; [11 22 33]
+(filter (lambda ([k v]) (> v 1)) {:a 1 :b 2})  ; {:b 2}
+(foldr cons nil [1 2 3])                       ; (1 2 3)
+```
+
+Functions passed to these run in the caller's environment, like any plain
+call, so they can see the caller's locals:
+
+```lisp
+(defun scale-all (xs k) (map (lambda (x) (* x k)) xs))
+(scale-all [1 2 3] 10)                    ; [10 20 30]
+(with-closure tenx (map scaled [1 2]))    ; [10 20]
+```
+
+## Output, strings, errors, files
+
+| Function | Description |
+|---|---|
+| `(print x ...)` | print readably (strings keep their quotes), then a newline |
+| `(println x ...)` | print with strings raw, then a newline |
+| `(str x ...)` | concatenate the printed forms into a string |
+| `(error x ...)` | raise an error with a message |
+| `(load "file.tl")` | evaluate a file |
+
+An error aborts the current top-level form. The REPL then continues; a script
+stops with exit status 1.
+
+## Implementation notes
+
+- **Values** are tagged structs managed by the Boehm GC.
+- **Environments** are association lists of `(symbol . value)` pairs. Global
+  definitions are stored on the symbols themselves.
+- **Bindings in loops:** because calls keep the caller's environment, the
+  evaluator drops older bindings that a new binding hides, so long loops do not
+  pile up bindings. This only saves time and memory; it never changes results.
+- **Vectors** are arrays whose buffer is shared between versions. Each value
+  records its own length, and the buffer records how much of it is filled. If a
+  value ends exactly where the filled part ends, adding an element writes into
+  the spare space (no copy), and older versions are unaffected because they
+  never look past their own length. Appending with `conj` therefore takes
+  amortized constant time. Replacing an element copies the array.
+- **Maps and sets** are persistent hash tries (`hamt.c`). Each node has 16
+  slots, indexed by 4 bits of a 64-bit hash per level. An update copies only
+  the nodes on the path to the key, at most 16 levels and about 4 for a million
+  keys. Keys whose full 64-bit hashes collide share a list at the bottom level.
+  Lookup, `assoc`, `dissoc`, `conj`, and `disj` are effectively constant time,
+  and map/set equality is linear. Hashes agree with `=`, so any value can be a
+  key, including vectors, lists, sets, and maps.
+- **Small integers** (-128 to 1023) are preallocated and shared. Special forms
+  are dispatched on an id stored in their symbol, and symbols are interned in a
+  hash table.
+- `make bench` runs `bench/bench.tl`, a set of micro-benchmarks.
+- **Source layout** (`src/`):
+
+  | File | Contents |
+  |---|---|
+  | `tau.h` | value type and shared declarations |
+  | `value.c` | objects, symbols, errors, equality, vectors, `get`, primitive registration |
+  | `hamt.c` | hash tries for maps and sets, value hashing |
+  | `print.c` | printer |
+  | `read.c` | reader |
+  | `eval.c` | environments, patterns, quasiquote, eval/apply, `loop`/`recur` |
+  | `prim_num.c` | numbers |
+  | `prim_coll.c` | collections and higher-order functions |
+  | `prim_misc.c` | equality, types, I/O, closures, `apply` |
+  | `main.c` | REPL, file runner, `load`, prelude (`defmacro`, `defun`) |
