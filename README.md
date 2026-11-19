@@ -225,6 +225,18 @@ Patterns nest:
   (list a b rest c d n))       ; (1 2 (3 4) 10 30 "ada")
 ```
 
+A variable that appears more than once in a pattern must match equal values
+each time, so `(x x)` matches `(1 1)` but not `(1 2)`, and `{:min v :max v}`
+matches only a map whose two values are equal. (This applies within one
+pattern; binding a name that an outer scope already has just shadows it.)
+
+```lisp
+(match expr
+  (('- e e) 0)                  ; x - x is 0, for any equal subexpressions
+  (('* 1 e) e)
+  (e e))
+```
+
 In `let`, a pattern that fails to match is an error. In `match`, it moves on
 to the next clause. A `:when` guard runs with the clause's bindings in scope:
 

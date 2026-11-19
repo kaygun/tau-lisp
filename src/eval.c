@@ -27,22 +27,27 @@ V *bind(V *s, V *val, V *env) { return cons(cons(s, val), env); }
 
 /* ---------- pattern matching ----------
  * Patterns: _  sym  literal  :keyword  'quoted  (p ... & rest)  (p . rest)
- *           [p ... & rest]  {key p ...}  */
-static int match(V *p, V *v, V **env) {
+ *           [p ... & rest]  {key p ...}
+ * A variable that occurs twice in one pattern must match equal values:
+ * (x x) matches (1 1) but not (1 2). base is where this pattern's own
+ * bindings start; bindings below it (outer scopes) may be shadowed freely. */
+static int match_in(V *p, V *v, V **env, V *base) {
   switch (p->t) {
   case T_SYM:
     if (p == S_under) return 1;
     if (iskw(p)) return p == v;
+    for (V *e = *env; e != base; e = cdr(e))
+      if (car(car(e)) == p) return equal(cdr(car(e)), v);
     *env = bind(p, v, *env);
     return 1;
   case T_CONS:
     if (car(p) == S_quote) return equal(car(cdr(p)), v);
     for (; iscons(p); p = cdr(p)) {
-      if (car(p) == S_amp) return match(car(cdr(p)), v, env);
-      if (!iscons(v) || !match(car(p), car(v), env)) return 0;
+      if (car(p) == S_amp) return match_in(car(cdr(p)), v, env, base);
+      if (!iscons(v) || !match_in(car(p), car(v), env, base)) return 0;
       v = cdr(v);
     }
-    return p == NIL ? v == NIL : match(p, v, env);
+    return p == NIL ? v == NIL : match_in(p, v, env, base);
   case T_VEC: {
     if (v->t != T_VEC) return 0;
     int i;
@@ -52,9 +57,9 @@ static int match(V *p, V *v, V **env) {
         int n = v->vec.n > i ? v->vec.n - i : 0;
         V *rest = coll(T_VEC, n);
         memcpy(rest->vec.e, v->vec.e + i, sizeof(V *) * (size_t)n);
-        return match(p->vec.e[i + 1], rest, env);
+        return match_in(p->vec.e[i + 1], rest, env, base);
       }
-      if (i >= v->vec.n || !match(p->vec.e[i], v->vec.e[i], env)) return 0;
+      if (i >= v->vec.n || !match_in(p->vec.e[i], v->vec.e[i], env, base)) return 0;
     }
     return i == v->vec.n;
   }
@@ -65,7 +70,7 @@ static int match(V *p, V *v, V **env) {
       V *k = e[2 * i];
       if (iscons(k) && car(k) == S_quote) k = car(cdr(k));
       V *f = hm_find(v, k);
-      if (!f || !match(e[2 * i + 1], cdr(f), env)) return 0;
+      if (!f || !match_in(e[2 * i + 1], cdr(f), env, base)) return 0;
     }
     return 1;
   }
@@ -73,6 +78,7 @@ static int match(V *p, V *v, V **env) {
   default: return equal(p, v);
   }
 }
+static int match(V *p, V *v, V **env) { return match_in(p, v, env, *env); }
 
 static _Noreturn void match_fail(const char *what, V *pat, V *val) {
   die("%s %s does not match %s", what, vstr(pat), vstr(val));

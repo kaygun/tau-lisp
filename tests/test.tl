@@ -40,6 +40,10 @@
     (n :when (< n 0) :negative)
     (_ :other)))
 (print (classify 0) (classify -4) (classify [1 2]) (classify {:type :circle :r 2}) (classify 'hello) (classify 7))
+; a variable repeated in one pattern must match equal values
+(print (match '(1 2) ((x x) :same) (_ :different)) (match '(1 1) ((x x) [:same x]) (_ :different))
+       (match {:a 3 :b 3} ({:a v :b v} v) (_ :no)) (match '(- (* y 2) (* y 2)) (('- e e) 0) (e e))
+       (let ((x 1)) (let ((x 2)) x)) (let ((x 1) (x 2)) x))
 
 ; --- named closures: functions capture nothing
 (defun scaled (v) (* v factor))      ; factor is free
