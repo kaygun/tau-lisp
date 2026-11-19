@@ -47,6 +47,7 @@ V *num(long i) {
 }
 V *flt(double d) { V *v = mk(T_FLT); v->d = d; return v; }
 V *str(const char *s) { V *v = mk(T_STR); v->str = s; return v; }
+V *take_str(char *buf) { V *s = str(GC_STRDUP(buf)); free(buf); return s; }
 static V *vec_cap(int n, int cap) {
   V *v = mk(T_VEC);
   v->vec.n = n;

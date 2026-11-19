@@ -579,7 +579,9 @@ primitives, which add no bindings, so library locals never hide each other.
 | `(unwind-protect body cleanup)` | call the function `body`, then the function `cleanup`, even if `body` raises an error |
 
 Values that have no literal syntax print in angle brackets: `#<fn name>` for
-functions, built-in or not (`#<fn anonymous>` for an unnamed one),
+functions, built-in or not (`#<fn anonymous>` for an unnamed one; a module
+function that is an alias of a primitive prints with the primitive's name,
+e.g. `string/split` as `#<fn %str-split>`),
 `#<macro name>`, `#<closure name {binding value ...}>`, which shows the
 closure's visible bindings, as `closure->map` returns them, and
 `#<stream name>` or `#<binary-stream name>`, followed by `closed` once closed.

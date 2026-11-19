@@ -99,6 +99,7 @@ V *list2(V *a, V *b);
 V *num(long i);
 V *flt(double d);
 V *str(const char *s);
+V *take_str(char *buf);          /* a string copied from malloc'd buf, which is freed */
 V *coll(int t, int n);
 V *intern(const char *name);
 V *global_names(void);            /* every symbol with a global definition */
@@ -152,6 +153,11 @@ static inline long iarg(V **a, const char *who) {
   V *x = arg(a, who);
   if (x->t != T_INT) die("%s: expected an integer, got %s", who, tname(x));
   return x->i;
+}
+static inline const char *sarg(V **a, const char *who) {
+  V *x = arg(a, who);
+  if (x->t != T_STR) die("%s: expected a string, got %s", who, tname(x));
+  return x->str;
 }
 void init_prim_num(void);
 void init_prim_coll(void);

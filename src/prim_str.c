@@ -7,11 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *sarg(V **a, const char *who) {
-  V *s = arg(a, who);
-  if (s->t != T_STR) die("%s: expected a string, got %s", who, tname(s));
-  return s->str;
-}
 static V *substr(const char *s, size_t n) { /* a new string of the first n bytes of s */
   char *b = GC_MALLOC_ATOMIC(n + 1);
   memcpy(b, s, n);
@@ -73,9 +68,7 @@ PRIM(p_replace) { /* (%str-replace s old new): every occurrence of old */
   for (const char *e; (e = strstr(s, old)); s = e + k) { fwrite(s, 1, (size_t)(e - s), out); fputs(new, out); }
   fputs(s, out);
   fclose(out);
-  V *r = str(GC_STRDUP(buf));
-  free(buf);
-  return r;
+  return take_str(buf);
 }
 
 PRIM(p_join) { /* (%str-join sep xs): the xs, printed as by str, with sep between */
@@ -90,12 +83,13 @@ PRIM(p_find) { /* (%str-find s sub [start]): the index of sub at or after start,
   const char *e = strstr(s + start, sub);
   return e ? num(e - s) : NIL;
 }
-PRIM(p_affix) { /* (%str-affix s x which): 1 if s starts with x, 2 if it ends with x */
-  const char *s = sarg(&a, "starts-with?"), *x = sarg(&a, "starts-with?");
+static V *affix(V *a, int at_end, const char *who) { /* does s start (end) with x? */
+  const char *s = sarg(&a, who), *x = sarg(&a, who);
   size_t n = strlen(s), k = strlen(x);
-  if (iarg(&a, "starts-with?") == 1) return boolv(!strncmp(s, x, k));
-  return boolv(k <= n && !strcmp(s + n - k, x));
+  return boolv(at_end ? k <= n && !strcmp(s + n - k, x) : !strncmp(s, x, k));
 }
+PRIM(p_starts_with) { return affix(a, 0, "starts-with?"); }
+PRIM(p_ends_with) { return affix(a, 1, "ends-with?"); }
 PRIM(p_substring) { /* (%str-substring s start [end]); negative indices count from the end */
   const char *s = sarg(&a, "substring");
   long n = (long)strlen(s), lo = iarg(&a, "substring"), hi = iscons(a) ? iarg(&a, "substring") : n;
@@ -128,6 +122,7 @@ PRIM(p_format) {
   char *buf;
   size_t len;
   FILE *out = open_memstream(&buf, &len);
+#define FAIL(...) do { fclose(out); free(buf); die(__VA_ARGS__); } while (0)
   for (const char *p = ctl->str; *p; p++) {
     if (*p != '~') { fputc(*p, out); continue; }
     int decimals = -1;
@@ -135,28 +130,28 @@ PRIM(p_format) {
     switch (*++p) {
     case '%': fputc('\n', out); continue;
     case '~': fputc('~', out); continue;
-    case 0: fclose(out); free(buf); die("format: control string ends with ~");
+    case 0: FAIL("format: control string ends with ~");
     }
-    if (!iscons(a)) { fclose(out); free(buf); die("format: too few arguments for \"%s\"", ctl->str); }
+    if (!iscons(a)) FAIL("format: too few arguments for \"%s\"", ctl->str);
     V *x = arg(&a, "format");
     switch (*p) {
     case 'a': print(x, out, 0); break;
     case 's': print(x, out, 1); break;
     case 'd':
-      if (x->t != T_INT) { fclose(out); free(buf); die("format: ~d needs an integer, got %s", vstr(x)); }
+      if (x->t != T_INT) FAIL("format: ~d needs an integer, got %s", vstr(x));
       fprintf(out, "%ld", x->i);
       break;
     case 'f':
-      if (!isnum(x)) { fclose(out); free(buf); die("format: ~f needs a number, got %s", vstr(x)); }
+      if (!isnum(x)) FAIL("format: ~f needs a number, got %s", vstr(x));
       fprintf(out, "%.*f", decimals < 0 ? 6 : decimals, x->t == T_FLT ? x->d : (double)x->i);
       break;
-    default: fclose(out); free(buf); die("format: unknown directive ~%c", *p);
+    default: FAIL("format: unknown directive ~%c", *p);
     }
   }
+  if (iscons(a)) FAIL("format: too many arguments for \"%s\"", ctl->str);
+#undef FAIL
   fclose(out);
-  if (iscons(a)) { free(buf); die("format: too many arguments for \"%s\"", ctl->str); }
-  V *r = str(GC_STRDUP(buf));
-  free(buf);
+  V *r = take_str(buf);
   if (dest->t != T_STREAM) return r;
   if (!dest->io.f) die("format: stream %s is closed", dest->io.name);
   fputs(r->str, dest->io.f);
@@ -167,6 +162,7 @@ void init_prim_str(void) {
   defprim("format", p_format);
   defprim("%str-split", p_split); defprim("%str-strip", p_strip); defprim("%str-lower", p_lower);
   defprim("%str-upper", p_upper); defprim("%str-replace", p_replace); defprim("%str-join", p_join);
-  defprim("%str-find", p_find); defprim("%str-affix", p_affix); defprim("%str-substring", p_substring);
+  defprim("%str-find", p_find); defprim("%str-starts-with?", p_starts_with);
+  defprim("%str-ends-with?", p_ends_with); defprim("%str-substring", p_substring);
   defprim("%str-chars", p_chars); defprim("%str-to-number", p_to_number);
 }

@@ -44,11 +44,15 @@ static void finalize(void *obj, void *data) {
 }
 static V *owned(V *s) { GC_register_finalizer(s, finalize, NULL, NULL, NULL); return s; }
 
-static V *sarg(V **a, const char *who, int binary) { /* an open stream of the right kind */
+/* a stream argument. kind: 0 an open text stream, 1 an open binary stream,
+ * -1 any open stream, -2 any stream, even a closed one */
+enum { ANY_OPEN = -1, ANY = -2 };
+static V *stream_arg(V **a, const char *who, int kind) {
   V *s = arg(a, who);
   if (s->t != T_STREAM) die("%s: expected a stream, got %s", who, tname(s));
+  if (kind == ANY) return s;
   if (!s->io.f) die("%s: stream %s is closed", who, s->io.name);
-  if (binary >= 0 && s->io.binary != binary)
+  if (kind >= 0 && s->io.binary != kind)
     die("%s: %s is a %s stream; use %s", who, s->io.name, s->io.binary ? "binary" : "text",
         s->io.binary ? "read and write-bytes" : "read-line, read-lines, read-all and write");
   return s;
@@ -71,16 +75,15 @@ static Opts options(V *a, const char *who, V *dflt) {
 
 /* (%io-open path option ...) with mode :read (default) :write :append :update */
 PRIM(p_open) {
-  V *p = arg(&a, "open");
-  if (p->t != T_STR) die("open: expected a path string, got %s", tname(p));
+  const char *path = sarg(&a, "open");
   Opts o = options(a, "open", intern(":read"));
   static const char *modes[][2] = {{":read", "r"}, {":write", "w"}, {":append", "a"}, {":update", "r+"}};
   const char *mode = NULL;
   for (int i = 0; i < 4; i++) if (o.mode == intern(modes[i][0])) mode = modes[i][1];
   if (!mode) die("open: mode must be :read, :write, :append or :update, got %s", vstr(o.mode));
-  FILE *f = fopen(p->str, mode);
-  if (!f) die("open: %s: %s", p->str, strerror(errno));
-  return owned(stream(f, p->str, 0, NULL, o.binary));
+  FILE *f = fopen(path, mode);
+  if (!f) die("open: %s: %s", path, strerror(errno));
+  return owned(stream(f, path, 0, NULL, o.binary));
 }
 
 /* (%io-spawn cmd option ...): cmd is a string run by sh -c, or a vector or
@@ -134,11 +137,7 @@ PRIM(p_spawn) {
   return owned(stream(fdopen(mine, writing ? "w" : "r"), join(cons(cmd, NIL), 0, ""), pid, err, o.binary));
 }
 
-PRIM(p_close) { /* closing again just returns the status again */
-  V *s = arg(&a, "close");
-  if (s->t != T_STREAM) die("close: expected a stream, got %s", tname(s));
-  return num(close_stream(s));
-}
+PRIM(p_close) { return num(close_stream(stream_arg(&a, "close", ANY))); } /* again: same status */
 
 /* everything from f's current position to its end, as a fresh buffer */
 static char *slurp(FILE *f, size_t *len) {
@@ -148,23 +147,22 @@ static char *slurp(FILE *f, size_t *len) {
   fclose(out);
   return buf;
 }
-static V *gc_string(char *buf) { V *s = str(GC_STRDUP(buf)); free(buf); return s; }
 
 PRIM(p_read_line) { /* the next line without its newline, or nil at the end */
-  V *s = sarg(&a, "read-line", 0);
+  V *s = stream_arg(&a, "read-line", 0);
   char *line = NULL;
   size_t cap = 0;
   ssize_t n = getline(&line, &cap, s->io.f);
   if (n < 0) { free(line); return NIL; }
   if (n > 0 && line[n - 1] == '\n') line[--n] = 0;
-  return gc_string(line);
+  return take_str(line);
 }
 PRIM(p_read_all) { /* the rest of a text stream as one string */
   size_t len;
-  return gc_string(slurp(sarg(&a, "read-all", 0)->io.f, &len));
+  return take_str(slurp(stream_arg(&a, "read-all", 0)->io.f, &len));
 }
 PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or nil at the end */
-  V *s = sarg(&a, "read", 1);
+  V *s = stream_arg(&a, "read", 1);
   long want = iscons(a) ? iarg(&a, "read") : -1;
   unsigned char *buf;
   size_t len;
@@ -182,13 +180,12 @@ PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or
   return v;
 }
 PRIM(p_write) { /* (%io-write s string) on a text stream */
-  V *s = sarg(&a, "write", 0), *x = arg(&a, "write");
-  if (x->t != T_STR) die("write: expected a string, got %s", tname(x));
-  if (fputs(x->str, s->io.f) < 0) die("write: %s: %s", s->io.name, strerror(errno));
+  V *s = stream_arg(&a, "write", 0);
+  if (fputs(sarg(&a, "write"), s->io.f) < 0) die("write: %s: %s", s->io.name, strerror(errno));
   return NIL;
 }
 PRIM(p_write_bytes) { /* (%io-write-bytes s bytes) on a binary stream */
-  V *s = sarg(&a, "write-bytes", 1), *v = arg(&a, "write-bytes");
+  V *s = stream_arg(&a, "write-bytes", 1), *v = arg(&a, "write-bytes");
   for (V *l = seq(v); iscons(l); l = cdr(l)) {
     V *b = car(l);
     if (b->t != T_INT || b->i < 0 || b->i > 255) die("write-bytes: %s is not a byte (0-255)", vstr(b));
@@ -196,10 +193,9 @@ PRIM(p_write_bytes) { /* (%io-write-bytes s bytes) on a binary stream */
   }
   return NIL;
 }
-PRIM(p_flush) { fflush(sarg(&a, "flush", -1)->io.f); return NIL; }
+PRIM(p_flush) { fflush(stream_arg(&a, "flush", ANY_OPEN)->io.f); return NIL; }
 PRIM(p_errors) { /* what a process wrote to stderr with :stderr :separate, so far */
-  V *s = arg(&a, "errors");
-  if (s->t != T_STREAM) die("errors: expected a stream, got %s", tname(s));
+  V *s = stream_arg(&a, "errors", ANY);
   if (!s->io.err) return str("");
   /* the child shares this file's offset, so read with pread and leave it be */
   int fd = fileno(s->io.err);

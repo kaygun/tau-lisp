@@ -47,11 +47,10 @@ static int run_file(const char *path) {
 }
 
 PRIM(p_load) {
-  V *p = arg(&a, "load");
-  if (p->t != T_STR) die("load: expected a path string");
-  int ok = run_file(p->str);
-  if (ok < 0) die("load: cannot open %s", p->str);
-  if (!ok) die("load: %s failed", p->str);
+  const char *path = sarg(&a, "load");
+  int ok = run_file(path);
+  if (ok < 0) die("load: cannot open %s", path);
+  if (!ok) die("load: %s failed", path);
   return TRUE;
 }
 
@@ -64,10 +63,9 @@ static V *read_forms(FILE *f) {
   return forms;
 }
 PRIM(p_read_file) { /* (read-file "path") : every form in the file, as a list */
-  V *p = arg(&a, "read-file");
-  if (p->t != T_STR) die("read-file: expected a path string");
-  FILE *f = fopen(p->str, "r");
-  if (!f) die("read-file: cannot open %s", p->str);
+  const char *path = sarg(&a, "read-file");
+  FILE *f = fopen(path, "r");
+  if (!f) die("read-file: cannot open %s", path);
   return read_forms(f);
 }
 
@@ -76,25 +74,20 @@ static const struct { const char *name, *src; } builtin_modules[] = {
 #include "stdlib.inc"
     {NULL, NULL}};
 PRIM(p_builtin_module) { /* (%builtin-module "io") : the module's forms, or nil */
-  V *m = arg(&a, "%builtin-module");
+  const char *m = sarg(&a, "%builtin-module");
   for (int i = 0; builtin_modules[i].name; i++)
-    if (!strcmp(builtin_modules[i].name, m->str))
+    if (!strcmp(builtin_modules[i].name, m))
       return read_forms(fmemopen((void *)builtin_modules[i].src, strlen(builtin_modules[i].src), "r"));
   return NIL;
 }
 PRIM(p_eval) { return eval(arg(&a, "eval"), NIL); } /* (eval form), at top level */
 PRIM(p_globals) { return global_names(); }
-PRIM(p_symbol) {
-  V *s = arg(&a, "symbol");
-  if (s->t != T_STR) die("symbol: expected a string");
-  return intern(s->str);
-}
+PRIM(p_symbol) { return intern(sarg(&a, "symbol")); }
 /* (%find-module "geo.shapes") : the path of geo/shapes.tl in the script's
  * directory, the current directory, or a directory on $TAU_PATH; or nil */
 PRIM(p_find_module) {
-  V *m = arg(&a, "%find-module");
   char rel[256], path[1024];
-  snprintf(rel, sizeof rel, "%s.tl", m->str);
+  snprintf(rel, sizeof rel, "%s.tl", sarg(&a, "%find-module"));
   for (char *c = rel; *c && strcmp(c, ".tl"); c++) if (*c == '.') *c = '/';
   const char *tau_path = getenv("TAU_PATH");
   char *dirs = GC_STRDUP(tau_path ? tau_path : ""), *save = NULL;

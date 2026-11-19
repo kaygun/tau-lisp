@@ -13,21 +13,21 @@
 (def stderr %io-stderr)
 
 ; (open path [mode] [:binary]) with mode :read (default) :write :append :update
-(defun open (path & options) (apply %io-open path options))
+(def open %io-open)
 ; (spawn cmd [mode] [:binary] [:stderr how]): cmd is a string run by sh -c, or
 ; a vector of words run directly. Mode :read (default) reads its output, :write
 ; feeds its input. stderr is :merge (into the output stream; the default for
 ; :read), :separate (collected; read with errors; the default for :write), or
 ; :inherit (left on the terminal).
-(defun spawn (cmd & options) (apply %io-spawn cmd options))
-(defun close (s) (%io-close s))                          ; a process's exit status; 0 for files
-(defun binary? (s) (%io-binary? s))
-(defun flush (s) (%io-flush s))
-(defun errors (p) (%io-errors p))                        ; a process's separate stderr, so far
+(def spawn %io-spawn)
+(def close %io-close)                                    ; a process's exit status; 0 for files
+(def binary? %io-binary?)
+(def flush %io-flush)
+(def errors %io-errors)                                  ; a process's separate stderr, so far
 
 ; text streams
-(defun read-line (s) (%io-read-line s))                  ; the next line, or nil at the end
-(defun read-all (s) (%io-read-all s))                    ; the rest of the stream as a string
+(def read-line %io-read-line)                            ; the next line, or nil at the end
+(def read-all %io-read-all)                              ; the rest of the stream as a string
 (defun read-lines (s)                                    ; the remaining lines, as a list
   (loop ((acc nil))
     (let ((l (read-line s)))
@@ -36,8 +36,8 @@
 (defun write-line (s & xs) (%io-write s (str (apply str xs) "\n")))
 
 ; byte streams
-(defun read (s & n) (apply %io-read s n))                ; up to n bytes (default all), or nil at the end
-(defun write-bytes (s bytes) (%io-write-bytes s bytes))
+(def read %io-read)                                      ; (read s [n]): up to n bytes (default all), or nil
+(def write-bytes %io-write-bytes)
 
 ; (with-open ((name path option ...) ...) body...) binds each name to an open
 ; stream, runs body, and closes the streams in reverse order, even on error.
