@@ -10,6 +10,27 @@
 (defmacro defun (name params & body)
   `(def ,name (lambda ,name ,params ,@body)))
 
+; cond, and, or and loop are macros, not special forms
+(defmacro cond (& clauses)                  ; (cond (test body...) ... (else body...))
+  (if (= clauses nil)
+      nil
+      (let (((test & body) (car clauses)))
+        (if (= test 'else)
+            `(do ,@body)
+            `(if ,test (do ,@body) (cond ,@(cdr clauses)))))))
+(defmacro and (& xs)                        ; the first nil, else the last value (t if none)
+  (cond ((= xs nil) t)
+        ((= (cdr xs) nil) (car xs))
+        (else `(if ,(car xs) (and ,@(cdr xs)) nil))))
+(defmacro or (& xs)                         ; the first non-nil value, else nil
+  (cond ((= xs nil) nil)
+        ((= (cdr xs) nil) (car xs))
+        (else `(let ((%or ,(car xs))) (if %or %or (or ,@(cdr xs)))))))
+; (loop ((pat init) ...) body...) calls a local function %loop with the inits;
+; (recur new ...) in its body re-enters it, as recur does in any function.
+(defmacro loop (bindings & body)
+  `((lambda %loop ,(map car bindings) ,@body) ,@(map (lambda (b) (car (cdr b))) bindings)))
+
 ; ---------- control ----------
 (defmacro when (c & body) `(if ,c (do ,@body) nil))
 (defmacro unless (c & body) `(if ,c nil (do ,@body)))
@@ -38,7 +59,7 @@
                       `(%try (lambda () ,@%body) (lambda (,(car (cdr %catch))) ,@(cdr (cdr %catch))))
                       `(do ,@%body))))
     (if %finally
-        `(unwind-protect (lambda () ,%guarded) (lambda () ,@(cdr %finally)))
+        `(%unwind-protect (lambda () ,%guarded) (lambda () ,@(cdr %finally)))
         %guarded)))
 
 ; ---------- small functions ----------

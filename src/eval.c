@@ -7,8 +7,7 @@
  * bindings win over the closure, and the closure supplies the rest.
  *
  * Every tail position loops (goto tail) instead of recursing, and (recur ...)
- * re-enters the function this eval invocation is running, or hands its values
- * back to the nearest enclosing loop. */
+ * re-enters the function this eval invocation is running. */
 #include "tau.h"
 
 #include <string.h>
@@ -163,22 +162,6 @@ static V *eval_body(V *body, V *env) {
   return eval(car(body), env);
 }
 
-/* (loop ((pat init) ...) body...) ; (recur new ...) rebinds and repeats */
-static V *eval_loop(V *a, V *env) {
-  V *base = env, *pats = NIL, **pt = &pats;
-  for (V *b = car(a); iscons(b); b = cdr(b)) pt = push(pt, car(car(b)));
-  V *e = let_bindings(car(a), env);
-  for (;;) {
-    V *r = eval_body(cdr(a), e);
-    if (r->t != T_RECUR) return r;
-    e = base;
-    V *vals = r->c.a, *ps = pats;
-    for (; iscons(ps) && iscons(vals); ps = cdr(ps), vals = cdr(vals))
-      if (!match(car(ps), car(vals), &e)) match_fail("recur value for", car(ps), car(vals));
-    if (ps != NIL || vals != NIL) die("recur: wrong number of values for loop");
-  }
-}
-
 /* A call with holes, (f a _ b _), evaluates f and the other arguments now and
  * returns (lambda (%1 %2) ('f 'a %1 'b %2)): partial application that
  * captures their values at that moment. */
@@ -244,20 +227,6 @@ tail:
   case F_IF:
     x = eval(car(a), env) != NIL ? car(cdr(a)) : iscons(cdr(cdr(a))) ? car(cdr(cdr(a))) : NIL;
     goto tail;
-  case F_COND:
-    for (; iscons(a); a = cdr(a))
-      if (car(car(a)) == S_else || eval(car(car(a)), env) != NIL) TAIL_BODY(cdr(car(a)));
-    return NIL;
-  case F_AND: case F_OR: {
-    int is_and = op->sym.form == F_AND;
-    V *r = is_and ? TRUE : NIL;
-    for (; iscons(a); a = cdr(a)) {
-      if (cdr(a) == NIL) { x = car(a); goto tail; }
-      r = eval(car(a), env);
-      if ((r == NIL) == is_and) return r;
-    }
-    return r;
-  }
   case F_DO: TAIL_BODY(a);
   case F_LET:
     env = let_bindings(car(a), env);
@@ -298,11 +267,10 @@ tail:
       env = enter(self, vals);
       TAIL_BODY(self->fn.body);
     }
-    V *rv = mk(T_RECUR); /* handed back to the enclosing loop or apply */
+    V *rv = mk(T_RECUR); /* handed back to apply, which re-enters the function */
     rv->c.a = vals;
     return rv;
   }
-  case F_LOOP: return eval_loop(a, env);
   case F_MATCH: { /* (match e (pat [:when guard] body...) ...) */
     V *val = eval(car(a), env);
     for (V *cl = cdr(a); iscons(cl); cl = cdr(cl)) {
@@ -321,10 +289,15 @@ tail:
 
   /* application */
   V *f = eval(op, env);
-  if (f->t == T_MAC) { /* expand with unevaluated args, then evaluate */
+  if (f->t == T_MAC) {
+    /* Expand with unevaluated args, then evaluate. The expansion replaces the
+     * call in the code ("displacing" macros), so each call site expands once. */
     V *menv = f->fn.env;
     if (!match(f->fn.params, a, &menv)) die("bad macro call to %s", name_of(f->fn.name));
-    x = eval_body(f->fn.body, menv);
+    V *y = eval_body(f->fn.body, menv);
+    if (!iscons(y)) y = list2(S_do, y);
+    car(x) = car(y);
+    cdr(x) = cdr(y);
     goto tail;
   }
   if (has_hole(a)) return hole_fn(f, a, env);
@@ -336,6 +309,17 @@ tail:
   }
   return apply(f, args);
 }
+
+/* A fresh copy of the code in form, so that evaluating it (which displaces
+ * macro calls) can't change a value the program holds, such as quoted data. */
+static V *copy_code(V *x, V *unused) {
+  if (iscons(x)) return cons(copy_code(car(x), unused), copy_code(cdr(x), unused));
+  if (x->lit) return x;
+  if (x->t == T_VEC) return from_list(T_VEC, copy_code(seq(x), unused));
+  if (x->t == T_SET || x->t == T_MAP) return rebuild(x, copy_code, unused);
+  return x;
+}
+V *eval_copy(V *form) { return eval(copy_code(form, NIL), NIL); }
 
 V *apply(V *f, V *args) {
   switch (f->t) {

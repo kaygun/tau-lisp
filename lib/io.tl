@@ -45,7 +45,7 @@
   (foldr (lambda (b inner)
            (let (((name & args) b))
              `(let ((,name (open ,@args)))
-                (unwind-protect (lambda () ,inner) (lambda () (close ,name))))))
+                (%unwind-protect (lambda () ,inner) (lambda () (close ,name))))))
          `(do ,@body) bindings))
 
 ; (with-process (name cmd option ...) body...) starts cmd with name bound to a
@@ -55,7 +55,7 @@
 (defmacro with-process (binding & body)
   (let (((name & args) binding))
     `(let ((,name (spawn ,@args)))
-       (unwind-protect (lambda () ,@body) (lambda () (close ,name))))))
+       (%unwind-protect (lambda () ,@body) (lambda () (close ,name))))))
 
 ; conveniences
 (defun slurp (path) (with-open ((s path)) (read-all s)))

@@ -1,4 +1,4 @@
-/* Driver: REPL, file runner, load, and the core library (lib/core.tl). */
+/* Driver: REPL, file runner, module primitives, and the core library (lib/core.tl). */
 #include "tau.h"
 
 #include <stdlib.h>
@@ -47,13 +47,6 @@ static int run_file(const char *path) {
   return ok;
 }
 
-PRIM(p_load) {
-  const char *path = sarg(&a, "load");
-  int ok = run_file(path);
-  if (ok < 0) die("load: cannot open %s", path);
-  if (!ok) die("load: %s failed", path);
-  return TRUE;
-}
 
 /* ---------- primitives for modules (import itself is in lib/core.tl) ---------- */
 static V *read_forms(FILE *f) {
@@ -81,7 +74,7 @@ PRIM(p_builtin_module) { /* (%builtin-module "io") : the module's forms, or nil 
       return read_forms(fmemopen((void *)builtin_modules[i].src, strlen(builtin_modules[i].src), "r"));
   return NIL;
 }
-PRIM(p_eval) { return eval(arg(&a, "eval"), NIL); } /* (eval form), at top level */
+PRIM(p_eval) { return eval_copy(arg(&a, "eval")); } /* (eval form), at top level */
 PRIM(p_globals) { return global_names(); }
 PRIM(p_symbol) { return intern(sarg(&a, "symbol")); }
 /* (%find-module "geo.shapes") : the path of geo/shapes.tl in the script's
@@ -116,7 +109,7 @@ int main(int argc, char **argv) {
   init_prim_misc();
   init_prim_io();
   init_prim_str();
-  defprim("load", p_load); defprim("read-file", p_read_file); defprim("eval", p_eval);
+  defprim("read-file", p_read_file); defprim("eval", p_eval);
   defprim("symbol", p_symbol); defprim("%find-module", p_find_module);
   defprim("%builtin-module", p_builtin_module); defprim("%globals", p_globals);
 

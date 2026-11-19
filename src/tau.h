@@ -79,11 +79,11 @@ static inline int isnum(V *x) { return x->t == T_INT || x->t == T_FLT; }
 static inline V *boolv(int b) { return b ? TRUE : NIL; }
 
 /* special forms, dispatched by sym.form */
-enum { F_NONE, F_QUOTE, F_QQ, F_IF, F_COND, F_AND, F_OR, F_DO, F_LET, F_LAMBDA,
-       F_MACRO, F_DEF, F_CLOSURE, F_WITH, F_RECUR, F_LOOP, F_MATCH };
+enum { F_NONE, F_QUOTE, F_QQ, F_IF, F_DO, F_LET, F_LAMBDA, F_MACRO, F_DEF,
+       F_CLOSURE, F_WITH, F_RECUR, F_MATCH };
 
 /* symbols the reader, printer and evaluator compare against */
-extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_else;
+extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_do;
 
 /* value.c */
 extern jmp_buf *errjmp;
@@ -138,6 +138,7 @@ V *read1(Rd *r);
 /* eval.c */
 extern V *cur_clo;                 /* the current closure's bindings (with-closure) */
 V *eval(V *x, V *env);
+V *eval_copy(V *form);             /* eval a copy, at top level: the form is unchanged */
 V *apply(V *f, V *args);
 V *bind(V *s, V *val, V *env);
 

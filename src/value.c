@@ -91,17 +91,17 @@ V *global_names(void) {
   return names;
 }
 
-V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_else;
+V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_do;
 
 void init_symbols(void) {
   S_quote = intern("quote"); S_qq = intern("quasiquote"); S_unq = intern("unquote");
   S_unqs = intern("unquote-splicing"); S_amp = intern("&"); S_under = intern("_");
-  S_when = intern(":when"); S_else = intern("else");
+  S_when = intern(":when"); S_do = intern("do");
   static const struct { const char *name; int form; } forms[] = {
-    {"quote", F_QUOTE}, {"quasiquote", F_QQ}, {"if", F_IF}, {"cond", F_COND},
-    {"and", F_AND}, {"or", F_OR}, {"do", F_DO}, {"let", F_LET}, {"lambda", F_LAMBDA},
+    {"quote", F_QUOTE}, {"quasiquote", F_QQ}, {"if", F_IF}, {"do", F_DO}, {"let", F_LET},
+    {"lambda", F_LAMBDA},
     {"macro", F_MACRO}, {"def", F_DEF}, {"closure", F_CLOSURE}, {"with-closure", F_WITH},
-    {"recur", F_RECUR}, {"loop", F_LOOP}, {"match", F_MATCH},
+    {"recur", F_RECUR}, {"match", F_MATCH},
   };
   for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) intern(forms[i].name)->sym.form = forms[i].form;
   for (int i = 0; i < SMALL_MIN + SMALL_MAX; i++) {

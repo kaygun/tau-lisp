@@ -121,7 +121,11 @@ Parameter lists are patterns (see below), so destructuring works directly:
 ```
 
 Macros receive their arguments unevaluated. The form they return is then
-evaluated in place. Macros are not hygienic.
+evaluated in place. Macros are not hygienic. Each call site is expanded once:
+the expansion replaces the call in the code, so a macro in a loop or a
+function body costs nothing after its first evaluation. (Redefining a macro
+therefore doesn't change code that has already run. `eval` works on a copy of
+its form, so evaluating quoted data never changes it.)
 
 ```lisp
 (defmacro unless (c & body) `(if ,c nil (do ,@body)))
@@ -172,19 +176,30 @@ function name `f` means `(f _)`.
 
 | Form | Description |
 |---|---|
-| `(quote x)` | `x`, unevaluated |
+There are 12 special forms; everything else is a function or a macro.
+
+| Form | Description |
+|---|---|
+| `(quote x)`, `(quasiquote x)` | `x`, unevaluated (`'x`); a template (`` `x ``) |
 | `(if c then [else])` | conditional |
-| `(cond (test body...) ... (else body...))` | multi-way conditional |
-| `(and a b ...)`, `(or a b ...)` | short-circuit; returns the deciding value |
 | `(do e1 e2 ...)` | sequence; returns the last value |
 | `(let ((pat expr) ...) body...)` | sequential pattern bindings |
 | `(match e (pat [:when guard] body...) ...)` | first matching clause wins |
-| `(loop ((pat init) ...) body...)` | loop with pattern bindings |
-| `(recur e ...)` | restart the nearest `loop`, otherwise the enclosing function |
 | `(lambda ...)`, `(macro ...)` | function and macro values |
+| `(recur e ...)` | re-enter the enclosing function with new arguments |
 | `(def name expr)` | top-level definition |
 | `(closure [name] ((pat expr) ...))` | create a named closure |
-| `(with-closure C body...)` | evaluate `body` in closure `C` |
+| `(with-closure C body...)` | evaluate `body` with `C` supplying free names |
+
+These core-library macros look like special forms:
+
+| Macro | Description |
+|---|---|
+| `(cond (test body...) ... (else body...))` | multi-way conditional |
+| `(and a b ...)`, `(or a b ...)` | short-circuit; returns the deciding value |
+| `(loop ((pat init) ...) body...)` | loop with pattern bindings; `recur` restarts it |
+| `(when c body...)`, `(unless c body...)` | one-armed conditionals |
+| `(-> x form ...)`, `(try ...)`, `(import ...)`, `defun`, `defmacro` | see their sections |
 
 ## Pattern matching
 
@@ -288,13 +303,17 @@ Closures are values:
 
 ## Tail calls and `loop` / `recur`
 
-Every tail position (in `if`, `cond`, `and`, `or`, `do`, `let`, `match`,
-`with-closure`, and function bodies) is evaluated iteratively. Tail calls,
-including mutually recursive ones, run in constant stack space.
+Every tail position (in `if`, `do`, `let`, `match`, and function bodies, and
+so in `cond`, `and`, `or`, and `loop`, which expand into them) is evaluated
+iteratively. Tail calls, including mutually recursive ones, run in constant
+stack space.
 
-`recur` re-enters the nearest `loop`. Outside any `loop`, it re-enters the
-enclosing function. Its arguments are matched against the loop's binding
-patterns, or against the function's parameters:
+`(recur e ...)` re-enters the enclosing function, matching its arguments
+against the function's parameters. `loop` is a macro for an immediately called
+local function: `(loop ((pat init) ...) body...)` calls a function `%loop` with
+parameters `(pat ...)` on the `init`s, so `recur` in its body restarts the
+loop. The `init`s are evaluated like function arguments, each in the
+surrounding scope (not seeing the patterns before them):
 
 ```lisp
 (loop ((i 0) (acc []))
@@ -307,7 +326,8 @@ patterns, or against the function's parameters:
   (if (= xs nil) (+ sum x) (recur xs (+ sum x))))           ; 10
 ```
 
-A `recur` that is not in tail position is an error.
+A `recur` that is not in tail position is an error. Inside `with-closure`,
+`recur` still restarts the enclosing function.
 
 ## Numbers
 
@@ -394,7 +414,6 @@ entries: `filter` on a map returns a map, and `map` on a map returns a list.
 (filter (lambda ([k v]) (> v 1)) {:a 1 :b 2})  ; {:b 2}
 (foldr cons nil [1 2 3])                       ; (1 2 3)
 ```
-
 
 ## Modules
 
@@ -546,7 +565,8 @@ values, and `=` compares them.
 
 Part of the language is written in tau-lisp itself, in `lib/core.tl`. The
 Makefile compiles it into the interpreter as a string, and it is loaded at
-startup. It defines `defmacro`, `defun`, `when`, `unless`, `->`, `try`, `import`, `not`,
+startup. It defines `defmacro`, `defun`, `cond`, `and`, `or`, `loop`, `when`,
+`unless`, `->`, `try`, `import`, `not`,
 `atom?`, `list`, `identity`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
 `vector`, `hash-set`, `hash-map`, `keys`, and `vals`. Functions that do a lot of
 work per call (`map`, `filter`, `foldl`, `range`, `apply`, `format`) stay in
@@ -569,11 +589,9 @@ own code.
 | `(format control x ...)` | build a string from directives (see [Strings](#strings)); with a stream first, write it there |
 | `(error x ...)` | raise an error whose value is the message, the `x`s printed as by `str` |
 | `(throw v)` | raise an error whose value is `v` (any value) |
-| `(load "file.tl")` | evaluate a file (no module renaming; prefer `import`) |
 | `(read-file "file.tl")` | every form in a file, as a list |
 | `(eval form)` | evaluate a form at top level |
 | `(symbol "name")` | the symbol with that name |
-| `(unwind-protect body cleanup)` | call the function `body`, then the function `cleanup`, even if `body` raises an error |
 
 Values that have no literal syntax print in angle brackets: `#<fn name>` for
 functions, built-in or not (`#<fn anonymous>` for an unnamed one; a module
@@ -651,10 +669,10 @@ stops with exit status 1.
   | `eval.c` | environments, patterns, quasiquote, eval/apply, `loop`/`recur` |
   | `prim_num.c` | numbers |
   | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl` |
-  | `prim_misc.c` | equality, types, output, errors (`try`, `throw`, `unwind-protect`), closures, `apply` |
+  | `prim_misc.c` | equality, types, output, errors (`%try`, `throw`, `%unwind-protect`), closures, `apply` |
   | `prim_io.c` | streams over files, devices and processes |
   | `prim_str.c` | `format`, and string functions for the `string` module |
-  | `main.c` | REPL, file runner, `load`, `read-file`, `eval`, `symbol`, module search, loading the core library |
+  | `main.c` | REPL, file runner, `read-file`, `eval`, `symbol`, module search, loading the core library |
   | `../lib/core.tl` | the core library, in tau-lisp |
   | `../lib/io.tl` | the built-in `io` module |
   | `../lib/string.tl` | the built-in `string` module |

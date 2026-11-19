@@ -1,4 +1,4 @@
-/* Equality, types, output, strings, errors (try, throw, unwind-protect),
+/* Equality, types, output, strings, errors (try, throw, %unwind-protect),
  * apply, closures. */
 #include "tau.h"
 
@@ -40,8 +40,9 @@ PRIM(p_try) {
   errjmp = saved;
   return r;
 }
-/* (unwind-protect body cleanup): call (body), then (cleanup) whether body
- * returns or raises an error; an error is raised again after cleanup. */
+/* (%unwind-protect body cleanup): call (body), then (cleanup) whether body
+ * returns or raises an error; an error is raised again after cleanup. The
+ * finally clause of try, and with-open and with-process, are built on it. */
 PRIM(p_unwind_protect) {
   V *body = arg(&a, "unwind-protect"), *cleanup = arg(&a, "unwind-protect"), *clo = cur_clo;
   jmp_buf jb, *saved = errjmp;
@@ -85,6 +86,6 @@ void init_prim_misc(void) {
   defprim("=", p_eq); defprim("type", p_type);
   defprim("print", p_print); defprim("println", p_println); defprim("str", p_str);
   defprim("error", p_error); defprim("throw", p_throw); defprim("apply", p_apply);
-  defprim("%try", p_try); defprim("unwind-protect", p_unwind_protect);
+  defprim("%try", p_try); defprim("%unwind-protect", p_unwind_protect);
   defprim("extend-closure", p_closure_extend); defprim("closure->map", p_closure_map);
 }
