@@ -7,11 +7,7 @@ PRIM(p_eq) {
   while (iscons(a)) if (!equal(x, arg(&a, "="))) return NIL;
   return TRUE;
 }
-PRIM(p_type) {
-  char b[64];
-  snprintf(b, sizeof b, ":%s", tname(arg(&a, "type")));
-  return intern(b);
-}
+PRIM(p_type) { return type_kw(arg(&a, "type")); }
 
 /* ---------- output and strings ---------- */
 PRIM(p_print) { puts(join(a, 1, " ")); return NIL; }   /* strings keep their quotes */
@@ -43,11 +39,9 @@ PRIM(p_closure_extend) { /* (extend-closure C {:sym val ...}) */
   return r;
 }
 PRIM(p_closure_map) { /* (closure->map C) : innermost binding of each name */
-  V *c = arg(&a, "closure->map"), *m = coll(T_MAP, 0);
+  V *c = arg(&a, "closure->map");
   if (c->t != T_CLO) die("closure->map: not a closure");
-  for (V *e = c->clo.env; e != NIL; e = cdr(e))
-    if (!hm_find(m, car(car(e)))) m = map_put(m, car(car(e)), cdr(car(e)));
-  return m;
+  return closure_map(c);
 }
 
 void init_prim_misc(void) {

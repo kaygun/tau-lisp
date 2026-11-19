@@ -171,14 +171,13 @@ static V *let_bindings(V *bs, V *env) {
   return prune(env, base);
 }
 
-static const char *fname(V *f) { return f->fn.name != NIL ? f->fn.name->sym.name : "anonymous"; }
 
 /* Bind a function's name and parameters on top of the caller's env. */
 static V *enter(V *f, V *args, V *base) {
   V *env = base;
   if (f->fn.name != NIL) env = bind(f->fn.name, f, env);
   if (!match(f->fn.params, args, &env))
-    die("bad call to %s: arguments %s do not match parameters %s", fname(f), vstr(args),
+    die("bad call to %s: arguments %s do not match parameters %s", name_of(f->fn.name), vstr(args),
         vstr(f->fn.params));
   return prune(env, base);
 }
@@ -213,14 +212,21 @@ static int has_hole(V *a) {
   for (; iscons(a); a = cdr(a)) if (car(a) == S_under) return 1;
   return 0;
 }
+static V *hole_param(int n) { /* the symbol %n, cached */
+  static V *cache[32];
+  if (n < 32 && cache[n]) return cache[n];
+  char name[16];
+  snprintf(name, sizeof name, "%%%d", n);
+  V *p = intern(name);
+  if (n < 32) cache[n] = p;
+  return p;
+}
 static V *hole_fn(V *f, V *a, V *env) {
   V *params = NIL, **pt = &params, *call = cons(list2(S_quote, f), NIL), **ct = &cdr(call);
   int n = 0;
   for (; iscons(a); a = cdr(a)) {
     if (car(a) != S_under) { ct = push(ct, list2(S_quote, eval(car(a), env))); continue; }
-    char name[16];
-    snprintf(name, sizeof name, "%%%d", ++n);
-    V *p = intern(name);
+    V *p = hole_param(++n);
     pt = push(pt, p);
     ct = push(ct, p);
   }
@@ -340,7 +346,7 @@ tail:
   V *f = eval(op, env);
   if (f->t == T_MAC) { /* expand with unevaluated args, then evaluate */
     V *menv = NIL;
-    if (!match(f->fn.params, a, &menv)) die("bad macro call to %s", fname(f));
+    if (!match(f->fn.params, a, &menv)) die("bad macro call to %s", name_of(f->fn.name));
     x = eval_body(f->fn.body, menv);
     goto tail;
   }

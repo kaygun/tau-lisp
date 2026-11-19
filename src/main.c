@@ -28,13 +28,20 @@ static int run(FILE *f, int interactive) {
   return ok;
 }
 
+/* 1 if the file ran without errors, 0 if one stopped it, -1 if it can't be opened */
+static int run_file(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f) return -1;
+  int ok = run(f, 0);
+  fclose(f);
+  return ok;
+}
+
 PRIM(p_load) {
   V *p = arg(&a, "load");
   if (p->t != T_STR) die("load: expected a path string");
-  FILE *f = fopen(p->str, "r");
-  if (!f) die("load: cannot open %s", p->str);
-  int ok = run(f, 0);
-  fclose(f);
+  int ok = run_file(p->str);
+  if (ok < 0) die("load: cannot open %s", p->str);
   if (!ok) die("load: %s failed", p->str);
   return TRUE;
 }
@@ -58,15 +65,11 @@ int main(int argc, char **argv) {
   if (!run(pf, 0)) return 1;
   fclose(pf);
 
-  if (argc > 1) {
-    for (int i = 1; i < argc; i++) {
-      FILE *f = fopen(argv[i], "r");
-      if (!f) { fprintf(stderr, "cannot open %s\n", argv[i]); return 1; }
-      int ok = run(f, 0);
-      fclose(f);
-      if (!ok) return 1;
-    }
-    return 0;
+  if (argc == 1) return run(stdin, isatty(0)) ? 0 : 1;
+  for (int i = 1; i < argc; i++) {
+    int ok = run_file(argv[i]);
+    if (ok < 0) fprintf(stderr, "cannot open %s\n", argv[i]);
+    if (ok <= 0) return 1;
   }
-  return run(stdin, isatty(0)) ? 0 : 1;
+  return 0;
 }

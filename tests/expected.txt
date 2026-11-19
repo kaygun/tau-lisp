@@ -12,7 +12,7 @@
 200
 6
 6 21
-#<closure tenx {offset 1 factor 10}> {factor 7 offset 1}
+#<closure tenx {factor 10 offset 1}> {factor 7 offset 1}
 14
 49 7
 :ran nil

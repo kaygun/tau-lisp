@@ -1,5 +1,5 @@
-/* Objects, symbols, errors, equality, and persistent (copy-on-write)
- * collections. Sets and maps are small arrays searched linearly. */
+/* Objects, symbols, errors, equality, persistent vectors, and generic
+ * collection helpers. Maps and sets are hash tries, in hamt.c. */
 #include "tau.h"
 
 #include <stdarg.h>
@@ -90,11 +90,27 @@ void init_symbols(void) {
   }
 }
 
-const char *tname(V *x) {
-  static const char *n[] = {"nil", "bool", "int", "float", "symbol", "string", "list",
-                            "vector", "set", "map", "fn", "fn", "closure", "macro", "recur",
-                            "node"};
-  return n[x->t];
+static const char *tnames[] = {"nil", "bool", "int", "float", "symbol", "string", "list",
+                               "vector", "set", "map", "fn", "fn", "closure", "macro",
+                               "recur", "node"};
+const char *tname(V *x) { return tnames[x->t]; }
+V *type_kw(V *x) {
+  static V *kw[sizeof tnames / sizeof *tnames];
+  if (!kw[x->t]) {
+    char b[32];
+    snprintf(b, sizeof b, ":%s", tnames[x->t]);
+    kw[x->t] = intern(b);
+  }
+  return kw[x->t];
+}
+const char *name_of(V *sym) { return sym != NIL ? sym->sym.name : "anonymous"; }
+
+/* the innermost binding of each name in a closure, as a map */
+V *closure_map(V *c) {
+  V *m = coll(T_MAP, 0);
+  for (V *e = c->clo.env; e != NIL; e = cdr(e))
+    if (!hm_find(m, car(car(e)))) m = map_put(m, car(car(e)), cdr(car(e)));
+  return m;
 }
 
 /* ---------- equality (structural; 1 and 1.0 are different values) ---------- */

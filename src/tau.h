@@ -13,9 +13,10 @@
  *   read.c       reader
  *   eval.c       environments, patterns, quasiquote, eval/apply, loop/recur
  *   prim_num.c   numbers (ints and floats)
- *   prim_coll.c  lists, vectors, sets, maps, map/filter/foldl/foldr
+ *   prim_coll.c  lists, vectors, sets, maps, range, map/filter/foldl
  *   prim_misc.c  equality, types, output, strings, errors, closures, apply
- *   main.c       driver, load, prelude
+ *   main.c       driver, load, the core library
+ *   ../lib/core.tl  the core library, in tau-lisp (macros, small functions)
  *
  * Dependencies point downward only (hamt.c and value.c use each other for
  * equality and hashing of nested collections):
@@ -101,6 +102,9 @@ V *coll_conj(V *c, V *x);              /* list: prepend; vector: append; set/map
 V *from_list(int t, V *list);     /* collection of type t from a list (else the list) */
 V *map_from_flat(V *kvs);         /* map from a list k1 v1 k2 v2 ... */
 const char *tname(V *x);
+V *type_kw(V *x);                 /* :int, :list, ... (what (type x) returns) */
+const char *name_of(V *sym);      /* a function/closure name symbol, or "anonymous" */
+V *closure_map(V *c);             /* a closure's visible bindings as a map */
 void defprim(const char *name, Prim f);
 
 /* hamt.c: maps and sets (a set stores each element as its own value) */

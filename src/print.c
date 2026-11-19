@@ -60,20 +60,12 @@ void print(V *x, FILE *f, int rd) {
   case T_VEC: printseq(x, f, "[", "]", rd); break;
   case T_SET: printseq(x, f, "#{", "}", rd); break;
   case T_MAP: printseq(x, f, "{", "}", rd); break;
-  case T_FN: case T_MAC:
-    fprintf(f, x->t == T_FN ? "#<fn %s>" : "#<macro %s>",
-            x->fn.name != NIL ? x->fn.name->sym.name : "anon");
-    break;
-  case T_PRIM: fprintf(f, "#<prim %s>", x->prim.name); break;
+  case T_FN: case T_MAC: fprintf(f, "#<%s %s>", tname(x), name_of(x->fn.name)); break;
+  case T_PRIM: fprintf(f, "#<fn %s>", x->prim.name); break;
   case T_CLO:
-    fprintf(f, "#<closure %s {", x->clo.name != NIL ? x->clo.name->sym.name : "anon");
-    for (V *e = x->clo.env; e != NIL; e = cdr(e)) {
-      print(car(car(e)), f, rd);
-      fputc(' ', f);
-      print(cdr(car(e)), f, rd);
-      if (cdr(e) != NIL) fputc(' ', f);
-    }
-    fputs("}>", f);
+    fprintf(f, "#<closure %s ", name_of(x->clo.name));
+    print(closure_map(x), f, rd);
+    fputc('>', f);
     break;
   case T_RECUR: fputs("#<recur>", f); break;
   }
