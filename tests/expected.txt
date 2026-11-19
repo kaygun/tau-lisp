@@ -55,4 +55,10 @@ t
 [7 14] [4]
 (:a) (1) (3 2 1) (1 2) #{1 2} {:a 1 :b 2}
 t nil 3 2 0 :x 2 nil
+#{}
+16 9 9 42 (square helper) :module-map
+[2 3]
+25 4 36 12 12 3
+3 42 2
+3 t
 error: unbound symbol: y

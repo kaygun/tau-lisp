@@ -44,6 +44,7 @@ Each file in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
 | `sets.tl` | prime sieve, set algebra, a word-frequency map |
 | `queens.tl` | N-queens by backtracking over vectors |
 | `macros.tl` | holes, `->` threading, a macro that generates map literals |
+| `modules.tl` | importing the `stats.tl` module: qualified names, an alias, selected names |
 
 ## Syntax
 
@@ -251,7 +252,7 @@ Closures are values:
 | `(closure name ((pat expr) ...))` | define a named closure (bindings are patterns) |
 | `(closure ((pat expr) ...))` | anonymous closure |
 | `(extend-closure C {:sym val ...})` | a new closure with extra or overriding bindings |
-| `(closure->map C)` | the closure's bindings as a map |
+| `(closure->map C)` | the closure's visible bindings as a map (an overridden binding appears once, with its newest value) |
 
 ```lisp
 (with-closure (extend-closure tenx {:factor 7}) (scaled 2))   ; 14
@@ -386,14 +387,55 @@ call, so they can see the caller's locals:
 (with-closure tenx (map scaled [1 2]))    ; [10 20]
 ```
 
+## Modules
+
+A module is a file of definitions. `import` loads it and binds its names:
+
+```lisp
+(import mathx                                  ; names are mathx/square, mathx/answer, ...
+        (geo.shapes g)                         ; module alias: g/area, ...
+        (square (bump-square bs) :from mathx)  ; bind square, and bs for bump-square
+        (* :from mathx))                       ; bind every name mathx defines
+```
+
+| Clause | Effect |
+|---|---|
+| `m` | load module `m`; use its names as `m/name` |
+| `(m alias)` | also make every `m/name` available as `alias/name` |
+| `(a (b c) ... :from m)` | bind `a` to `m/a` and `c` to `m/b` |
+| `(* :from m)` | bind every name `m` defines |
+
+- **Finding modules.** Module `m` is the file `m.tl`, and `geo.shapes` is
+  `geo/shapes.tl`. It's searched for in the directory of the script being run,
+  then the current directory, then each directory in `$TAU_PATH`
+  (colon-separated). A module is loaded once, however often it's imported.
+- **What a module defines.** Its top-level `def`, `defun`, `defmacro`, and
+  `closure` names. They're stored as `m/name`, and every use of them in the
+  module's code is renamed accordingly before the code runs. Quoted data is not
+  renamed. As a result:
+  - helpers stay private: a module's `sum` doesn't clash with yours unless you
+    import it;
+  - a macro's template refers to the module's own functions wherever the macro
+    is expanded;
+  - a module can define a name such as `map` without affecting other code
+    (inside that module, it hides the core `map`).
+- **Imports inside a module** bind names qualified by that module, so they
+  don't leak into the importer, and they run before the module's other forms.
+  Put them at the module's top level.
+- Imported names are bound to the values at import time.
+- Names defined by your own macros (anything other than the four forms above)
+  are not detected, and stay global.
+
 ## The core library
 
 Part of the language is written in tau-lisp itself, in `lib/core.tl`. The
 Makefile compiles it into the interpreter as a string, and it is loaded at
-startup. It defines `defmacro`, `defun`, `when`, `unless`, `->`, `not`,
+startup. It defines `defmacro`, `defun`, `when`, `unless`, `->`, `import`, `not`,
 `atom?`, `list`, `identity`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
 `vector`, `hash-set`, `hash-map`, `keys`, and `vals`. Functions that do a lot of
-work per call (`map`, `filter`, `foldl`, `range`, `apply`) stay in C.
+work per call (`map`, `filter`, `foldl`, `range`, `apply`) stay in C. `import`
+is in the library too; C supplies only `read-file`, `eval`, `symbol`, and the
+module search.
 
 **Reserved names.** Since a function passed to a library function sees that
 function's local variables, all library locals start with `%`. Don't use `%`
@@ -408,7 +450,15 @@ primitives, which add no bindings, so library locals never hide each other.
 | `(println x ...)` | print with strings raw, then a newline |
 | `(str x ...)` | concatenate the printed forms into a string |
 | `(error x ...)` | raise an error with a message |
-| `(load "file.tl")` | evaluate a file |
+| `(load "file.tl")` | evaluate a file (no module renaming; prefer `import`) |
+| `(read-file "file.tl")` | every form in a file, as a list |
+| `(eval form)` | evaluate a form at top level |
+| `(symbol "name")` | the symbol with that name |
+
+Values that have no literal syntax print in angle brackets: `#<fn name>` for
+functions, built-in or not (`#<fn anonymous>` for an unnamed one),
+`#<macro name>`, and `#<closure name {binding value ...}>`, which shows the
+closure's visible bindings, as `closure->map` returns them.
 
 An error aborts the current top-level form. The REPL then continues; a script
 stops with exit status 1.
@@ -458,5 +508,5 @@ stops with exit status 1.
   | `prim_num.c` | numbers |
   | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl` |
   | `prim_misc.c` | equality, types, I/O, closures, `apply` |
-  | `main.c` | REPL, file runner, `load`, loading the core library |
+  | `main.c` | REPL, file runner, `load`, `read-file`, `eval`, `symbol`, module search, loading the core library |
   | `../lib/core.tl` | the core library, in tau-lisp |

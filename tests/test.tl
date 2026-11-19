@@ -132,6 +132,15 @@
 (print (scale [1 2] 7) (let ((hk 3)) (map (+ hk _) [1])))
 (print (keys {:a 1}) (vals {:a 1}) (reverse [1 2 3]) (foldr cons nil [1 2]) (into #{} [1 1 2]) (hash-map :a 1 :b 2))
 (print (not nil) (atom? '(1)) (abs -3) (inc 1) (dec 1) (identity :x) (when t 1 2) (unless t 1))
+; --- modules
+(print (import mathx))
+(print (mathx/square 4) (mathx/bump-square 2) (mathx/sq-of 3) mathx/answer mathx/data mathx/uses-map)
+(print (map inc [1 2]))                    ; the core map, not mathx's
+(import (square (bump-square bs) sq-of :from mathx) (geo.shapes g))
+(print (square 5) (bs 1) (sq-of 6) (g/area 2) (g/area-via-alias 2) g/unit)
+(import ((area circle-area) :from geo.shapes) (* :from mathx))
+(print (circle-area 1) answer (helper 1))
+(print geo.shapes/unit (= g/area geo.shapes/area))
 (defun needs-y () (+ y 1))
 (with-closure tripler (needs-y))       ; y missing from the closure -> error
 (print "not reached")
