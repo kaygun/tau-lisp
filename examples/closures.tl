@@ -27,5 +27,5 @@
 
 ; a missing binding is an error, not a silent global lookup
 (closure incomplete ((region "XX")))
-(println "next line fails: tax-rate is not in the closure")
-(with-closure incomplete (describe 1))
+(println "missing binding:" (try (with-closure incomplete (describe 1))
+                                  (catch e e)))

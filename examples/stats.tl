@@ -1,7 +1,6 @@
-; A module used by modules.tl. Its names become stats/mean, stats/variance, ...
-; and `sum` stays an internal helper unless someone imports it.
-(defun sum (xs) (foldl + 0 xs))
-(defun mean (xs) (/ (sum xs) (count xs)))
+; A module used by modules.tl. It reuses seq/sum as a private import.
+(import (sum total :from seq))
+(defun mean (xs) (/ (total xs) (count xs)))
 (defun variance (xs)
   (let ((m (mean xs)))
     (mean (map (lambda (x) (* (- x m) (- x m))) xs))))

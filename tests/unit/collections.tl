@@ -1,0 +1,47 @@
+; Collections unit tests. Loaded by tests/unit.tl.
+(import (deftest check check-error :from test))
+
+
+(deftest immutable-collections
+  (def v [1 2 3])
+  (check (= (assoc v 0 :z) [:z 2 3]))
+  (check (= v [1 2 3]))
+  (check (= (conj v 4) [1 2 3 4]))
+  (check (= [(get v 1) (v 2)] [2 3]))
+  (def m {:a 1})
+  (check (= (assoc m :b 2) {:a 1 :b 2}))
+  (check (= (dissoc (assoc m :b 2) :a) {:b 2}))
+  (check (= [(m :a) (get m :zz :none)] [1 :none]))
+  (check (= (conj #{1 2} 3 1) #{1 2 3}))
+  (check (contains? #{1 2} 2))
+  (check (= {:a 1 :b 2} {:b 2 :a 1})))
+
+(deftest shared-buffers-keep-old-versions
+  (def v1 [1 2])
+  (def v2 (conj v1 3))
+  (def v3 (conj v1 4))
+  (def v5 (conj v2 6))
+  (check (= [v1 v2 v3 v5] [[1 2] [1 2 3] [1 2 4] [1 2 3 6]]))
+  (def m1 {:a 1})
+  (def m2 (assoc m1 :b 2))
+  (check (= [m1 m2 (assoc m1 :c 3) (assoc m2 :a 9)] [{:a 1} {:a 1 :b 2} {:a 1 :c 3} {:a 9 :b 2}]))
+  (def s1 #{1})
+  (check (= [(conj s1 2) (conj s1 3) (disj (conj s1 2) 1) s1] [#{1 2} #{1 3} #{2} #{1}]))
+  (let (([a & r] [1 2 3])) (check (= [(conj r 9) r] [[2 3 9] [2 3]])))
+  (def lv [1 2])
+  (check (= [(conj lv 3) (conj lv 4) lv] [[1 2 3] [1 2 4] [1 2]])))
+
+(deftest hash-tries
+  (def big (foldl (lambda (m i) (assoc m i (* i i))) {} (range 5000)))
+  (check (= (count big) 5000))
+  (check (= (get big 4999) 24990001))
+  (check (= (get big 5000 :none) :none))
+  (def half (foldl (lambda (m i) (dissoc m i)) big (range 0 5000 2)))
+  (check (= [(count half) (get half 2 :gone) (get half 3) (count big)] [2500 :gone 9 5000]))
+  (check (= (foldl dissoc half (range 5000)) {}))
+  (check (= (foldl conj #{} (range 100)) (foldl conj #{} (reverse (range 100)))))
+  (def keyed {[1 2] :vec '(1 2) :list #{1 2} :set {:a 1} :map "s" :str 1.5 :flt})
+  (check (= (map (get keyed _) [[1 2] '(1 2) #{2 1} {:a 1} "s" 1.5]) [:vec :list :set :map :str :flt]))
+  (check (= (get {0.0 :zero} -0.0) :zero))
+  (check (not (contains? #{1} 1.0)))
+  (check (= (count (foldl (lambda (s i) (conj s (str "k" i))) #{} (range 3000))) 3000)))

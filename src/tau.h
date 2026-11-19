@@ -164,5 +164,6 @@ void init_prim_coll(void);
 void init_prim_misc(void);
 void init_prim_io(void);
 void init_prim_str(void);
+void init_prim_system(void);
 
 #endif

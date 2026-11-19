@@ -109,9 +109,16 @@ int main(int argc, char **argv) {
   init_prim_misc();
   init_prim_io();
   init_prim_str();
+  init_prim_system();
   defprim("read-file", p_read_file); defprim("eval", p_eval);
   defprim("symbol", p_symbol); defprim("%find-module", p_find_module);
   defprim("%builtin-module", p_builtin_module); defprim("%globals", p_globals);
+
+  /* args: the command-line arguments after the script, as strings. Defined
+   * before the core library, so it is a core name (core/args) like the rest. */
+  V *args = NIL, **t = &args;
+  for (int i = 2; i < argc; i++) t = push(t, str(argv[i]));
+  intern("args")->sym.gval = args;
 
   /* Load the core library, then rebase it as the module `core` (see the end of
    * lib/core.tl), so redefining a core name in user code can't break it. */
@@ -128,10 +135,7 @@ int main(int argc, char **argv) {
   script_dir = GC_STRDUP(argv[1]);
   char *slash = strrchr(script_dir, '/');
   if (slash) *slash = 0; else script_dir = ".";
-  for (int i = 1; i < argc; i++) {
-    int ok = run_file(argv[i]);
-    if (ok < 0) fprintf(stderr, "cannot open %s\n", argv[i]);
-    if (ok <= 0) return 1;
-  }
-  return 0;
+  int ok = run_file(argv[1]); /* ./tau script.tl arg ... */
+  if (ok < 0) fprintf(stderr, "cannot open %s\n", argv[1]);
+  return ok > 0 ? 0 : 1;
 }

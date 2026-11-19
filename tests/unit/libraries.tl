@@ -1,0 +1,90 @@
+; Libraries unit tests. Loaded by tests/unit.tl.
+(import (deftest check check-error :from test) seq)
+
+
+(deftest strings-and-format
+  (import (split strip lstrip lower upper replace join find starts-with? substring chars to-number :from string))
+  (check (= (format "x = ~a and y = ~a" 10 "str1") "x = 10 and y = str1"))
+  (check (= (format "~s ~a ~d ~,2f ~~~%" "q" "q" 3 pi) "\"q\" q 3 3.14 ~\n"))
+  (check-error (format "~a ~a" 1))
+  (check-error (format "~d" 1.5))
+  (check (= (split "  a b\tc  ") '("a" "b" "c")))
+  (check (= (split "a,b,,c" ",") '("a" "b" "" "c")))
+  (check (= [(strip "  hi  ") (lstrip "xxhi" "x") (lower "MiX") (upper "MiX")] ["hi" "hi" "mix" "MIX"]))
+  (check (= [(replace "a-b-c" "-" "+") (join ", " [1 "two" :three]) (find "hello" "l" 3)]
+            ["a+b+c" "1, two, :three" 3]))
+  (check (starts-with? "hello" "he"))
+  (check (= [(substring "hello" -3) (chars "ab") (to-number "2.5") (to-number "x")] ["llo" '("a" "b") 2.5 nil]))
+  (check-error (substring "abc" 2 9)))
+
+(deftest seq-elements
+  (check (= [(seq/first [1 2]) (seq/second '(1 2)) (seq/last [1 2 3]) (seq/rest [1 2 3])] [1 2 3 '(2 3)]))
+  (check (= [(seq/first nil) (seq/last [])] [nil nil]))
+  (check (= (seq/index-of :c [:a :b :c]) 2))
+  (check (= (seq/find-first (> _ 1) [1 2 3]) 2))
+  (check (seq/any? (= _ 2) [1 2]))
+  (check (not (seq/every? (< _ 5) [1 9]))))
+
+(deftest seq-taking-apart
+  (check (= (seq/take 2 [1 2 3]) [1 2]))
+  (check (= (seq/take 5 '(1 2)) '(1 2)))
+  (check (= (seq/drop 1 [1 2 3]) [2 3]))
+  (check (= (seq/take-while (< _ 3) [1 2 3 1]) [1 2]))
+  (check (= (seq/drop-while (< _ 3) '(1 2 3 1)) '(3 1)))
+  (check (= (seq/partition 2 [1 2 3 4 5]) '([1 2] [3 4])))
+  (check (= (seq/partition-all 2 '(1 2 3)) '((1 2) (3))))
+  (check-error (seq/partition 0 [1])))
+
+(deftest seq-combining
+  (check (= (seq/zip [1 2] '(:a :b :c)) '([1 :a] [2 :b])))
+  (check (= (seq/concat [1] '(2 3) #{}) '(1 2 3)))
+  (check (= (seq/mapcat (lambda (x) [x x]) [1 2]) '(1 1 2 2)))
+  (check (= (seq/flatten [1 [2 [3 '(4)]] 5]) '(1 2 3 4 5)))
+  (check (= (seq/repeat 3 :x) '(:x :x :x)))
+  (check (= (seq/remove (< _ 2) [1 2 3]) [2 3]))
+  (check (= (seq/distinct [1 2 1 3 2]) [1 2 3])))
+
+(deftest seq-sorting
+  (check (= (seq/sort [3 1 2]) [1 2 3]))
+  (check (= (seq/sort '("b" "a" "c")) '("a" "b" "c")))
+  (check (= (seq/sort [3 1 2] >) [3 2 1]))
+  (check (= (seq/sort [[2 1] [1 9] [1 2]]) [[1 2] [1 9] [2 1]]))
+  (check (= (seq/sort-by count ["ccc" "a" "bb"]) ["a" "bb" "ccc"]))
+  (check (= (seq/sort-by seq/first [[1 :a] [0 :b] [1 :c] [0 :d]]) [[0 :b] [0 :d] [1 :a] [1 :c]]))
+  (check (= (seq/sort (range 10) (lambda (a b) (< (mod a 3) (mod b 3)))) '(0 3 6 9 1 4 7 2 5 8)))
+  (check (= [(compare 1 2) (compare 2.5 2) (compare "b" "a") (compare [1 2] [1 2])] [-1 1 1 0])))
+
+(deftest seq-summarizing
+  (check (= (seq/group-by (mod _ 3) (range 7)) {0 [0 3 6] 1 [1 4] 2 [2 5]}))
+  (check (= (seq/frequencies [:a :b :a]) {:a 2 :b 1}))
+  (check (= [(seq/sum [1 2 3]) (seq/min [3 1 2]) (seq/max '("b" "c" "a"))] [6 1 "c"])))
+
+(deftest random-library
+  (import random)
+  (random/seed! 12345)
+  (let ((a (random/random-int 100)))
+    (random/seed! 12345)
+    (check (= (random/random-int 100) a)))
+  (check (and (>= (random/random) 0) (< (random/random) 1)))
+  (check (and (>= (random/random-int 7) 0) (< (random/random-int 7) 7)))
+  (check-error (random/random-int 0))
+  (check (contains? [1 2 3] (random/choice [1 2 3])))
+  (check (= (count (random/shuffle [1 2 3 4])) 4)))
+
+(deftest time-library
+  (import time)
+  (check (> (time/now) 0))
+  (check (> (time/monotonic) 0))
+  (check (= (count (time/elapsed (lambda () :done))) 2))
+  (check-error (time/sleep -1)))
+
+(deftest regex-library
+  (import regex)
+  (check (regex/matches? "^[a-z]+$" "tau"))
+  (check (not (regex/matches? "^[a-z]+$" "Tau1")))
+  (check (= (regex/find "([a-z]+)-([0-9]+)" "id=abc-42!") ["abc-42" "abc" "42"]))
+  (check (= (regex/find "(a)?b" "b") ["b" nil]))
+  (check (= (regex/find "z+" "abc") nil))
+  (check (= (regex/replace "[0-9]+" "a12b3" "#") "a#b#"))
+  (check (= (regex/replace "x*" "ab" "-") "-a-b-"))
+  (check-error (regex/find "[" "x")))

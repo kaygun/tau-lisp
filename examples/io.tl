@@ -1,43 +1,39 @@
-; Files and processes with the io module. Scratch files go in /tmp.
-(import (with-open with-process read-line read-all write-line read-lines close slurp spit run :from io) io)
+; Files and child processes. Pass an optional path prefix to avoid sharing the
+; default scratch files with another run: ./tau examples/io.tl /tmp/my-run
+(import (with-open with-process read-line read-lines read-all write-line
+                    read write-bytes close errors slurp spit run :from io)
+        io)
 
-; write a file, then copy it line by line with numbers; both files are closed
-; when with-open finishes, even if the body raises an error
-(spit "/tmp/tau-io-example.txt" "apples\nbananas\ncherries\n")
-(with-open ((in "/tmp/tau-io-example.txt")
-            (out "/tmp/tau-io-example.numbered" :write))
-  (loop ((n 1))
+(def prefix (if args (car args) "build/tau-io-example"))
+(def input (str prefix ".txt"))
+(def copy (str prefix ".copy"))
+(def bytes (str prefix ".bin"))
+
+; Read and write streams close automatically, including when an error is caught.
+(spit input "apples\nbananas\ncherries\n")
+(with-open ((in input) (out copy :write))
+  (loop ((line-no 1))
     (let ((line (read-line in)))
       (when line
-        (write-line out n ". " line)
-        (recur (+ n 1))))))
-(println (slurp "/tmp/tau-io-example.numbered"))
+        (write-line out line-no ". " line)
+        (recur (+ line-no 1))))))
+(println (slurp copy))
 
-; a process's output as a stream: a vector of words runs without a shell
-(println (with-process (p ["ls" "-1" "/"]) (count (read-lines p))) "entries in /")
+; A vector command runs directly; a string command runs through the shell.
+(println (with-process (p ["printf" "one\ntwo\n"]) (read-lines p)))
+(println (run "printf 'b\\na\\nc\\n' | sort"))
 
-; a string runs through sh -c, so pipes work; run returns the whole output
-(println (run "printf 'b\\na\\nc\\n' | sort | tr '\\n' ' '"))
-
-; write to a process's input with :write; close returns its exit status
-(println "status:" (with-process (p "wc -l > /dev/null" :write)
-                     (write-line p "one")
-                     (close p)))
-
-; streams are values; the standard ones are io/stdin, io/stdout, io/stderr
-(write-line io/stdout "written to " io/stdout)
-
-; stderr is merged into a process's output by default; :stderr :separate
-; collects it instead, to read with errors
-(import (errors read write-bytes :from io))
-(println (run "echo done; echo warning >&2"))
-(println (with-process (p "echo done; echo warning >&2" :stderr :separate)
+; Separate stderr from a process's output.
+(println (with-process (p "printf done; printf warning >&2" :stderr :separate)
            [(read-all p) (errors p)]))
+(println "exit status:" (with-process (p "cat >/dev/null" :write)
+                            (write-line p "input") (close p)))
 
-; :binary streams read and write vectors of bytes
-(with-open ((out "/tmp/tau-io-example.bin" :write :binary)) (write-bytes out [137 80 78 71]))
-(println (with-open ((in "/tmp/tau-io-example.bin" :binary)) (read in)))
+; Binary streams move byte vectors instead of text.
+(with-open ((out bytes :write :binary)) (write-bytes out [0 1 127 128 255]))
+(println (with-open ((in bytes :binary)) [(read in 2) (read in)]))
 
-; errors can be caught; the stream is still closed
-(println (try (with-open ((in "/no/such/file")) (read-line in))
+; Streams still close if their body raises an error.
+(println (try (with-open ((in (str prefix ".missing"))) (read-line in))
               (catch e (str "caught: " e))))
+(write-line io/stdout "standard output is also a stream")

@@ -22,11 +22,13 @@ build/stdlib.inc: $(MODULES) | build
 build:
 	mkdir -p build
 
+# Unit modules share the test registry; test.tl covers output and process boundaries.
 test: tau
+	./tau tests/unit.tl
 	./tau tests/test.tl > tests/out.txt 2>&1; diff -u tests/expected.txt tests/out.txt && echo PASS
 
 bench: tau
-	bash -c "time ./tau bench/bench.tl"
+	./tau bench/bench.tl
 
 clean:
 	rm -rf tau build tests/out.txt

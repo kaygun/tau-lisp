@@ -1,62 +1,11 @@
-3628800
-1000000
-(1 2 3) [1 2 3] #{3 1 2} {:a 1 :b 2}
+(1 2 3) [1 2 3] #{3 1 2} {:a 1 :b 2} (a . b) 'quoted
 (a 5 1 2) [v 5 7 8] {:k 5} #{6 5}
-[:z 2 3] [1 2 3] [1 2 3 4] 2 3
-{:a 1 :b 2} {:a 1} {:b 2} 1 :none
-#{3 1 2} t t t
-1 2 (3 4) 10 30 "ada" 36 x (y z)
-[2 1]
-4
-:zero :negative :pair 12 :greeting :other
-:different [:same 1] 3 0 2 2
-200
-200
-6 21
-#<closure tenx {factor 10 offset 1}> {factor 7 offset 1}
-14
-49 7
-:ran nil
-1
-5000050000
-[0 1 4 9 16]
-10
-1000000
-1000000
-15
-16
-10
-[:loop-done 3]
-"strings print readably" [1 "two"]
-println prints raw: two
-1.5 -0.25 2.0 1000.0 3.5 1.0 2 0.5 3 1.5
-t t nil 3.0 3 -2 3
-4.0 1024 1.4142135623730951 3 3.5 :float 3.141592653589793
-(1 4 9) [11 22 33] #{3 2}
-(0 2 4 6 8) [2 3]
-{:b 2 :c 3} (:a)
--6 2 (1 2 3) 10.0
-[10 20 30]
-[10 20]
-[1 2] [1 2 3] [1 2 4] [1 2 3 5] [1 2 3 6]
-{:a 1} {:a 1 :b 2} {:a 1 :c 3} {:a 9 :b 2}
-#{1} #{1 2} #{3 1} #{2} #{1 2}
-[2 3 9] [2 3]
-5000 24990001 :none t
-2500 :gone 9 5000 4
-{} 0 t {}
-t
-:vec :list :set :map :str :flt
-:zero nil 2
-3000
+"strings print readably" [1 "two"] "tab\tnewline\n"
+println prints raw: two [1 two]
+1.5 -0.25 2.0 1000.0 0.3333333333333333 1.4142135623730951 3.141592653589793 7.0
 [1 2] [1 5] [1 [5]] {:a 1} {:a 5} #{:k 1.5 "s"} #{a} [nil t] [1 5] {:k 5}
-[1 2 3] [1 2 4] [1 2] [9 2] [1 2]
-[11 12 13] (3 4) 7 {:a 1}
-88 10 60
-[7 14] [4]
-(:a) (1) (3 2 1) (1 2) #{1 2} {:a 1 :b 2}
-t nil 3 2 0 :x 2 nil
-[[t t nil nil nil nil nil nil nil nil] [nil nil t nil nil nil nil nil nil nil] [nil nil nil t nil nil nil nil nil nil] [nil nil nil nil t nil nil nil nil nil] [nil nil nil nil nil t nil nil nil nil] [nil nil nil nil nil nil t nil nil nil] [nil nil nil nil nil nil nil t nil nil] [nil nil nil nil nil nil nil nil nil t]]
+#<closure tenx {factor 10 offset 1}> #<closure tenx {factor 7 offset 1}> #<fn +> #<fn map> #<fn anonymous> #<macro core/when>
+"\"q\" q" "a1[2]:k"
 #{}
 16 9 9 42 (square helper) :module-map
 [2 3]
@@ -67,18 +16,10 @@ t nil 3 2 0 :x 2 nil
 ("a" "b") "HI\n"
 3 127
 :finally
-"caught: car: int is not a list" 42 "bad 1"
-[:again :inner]
+"bad 1"
 "out\nerr\n" ["out\n" 0 "err\n"]
 [[0 1] [127 128 255] nil]
 "read-line: build/bytes.bin is a binary stream; use read and write-bytes"
-"x = 10 and y = str1" "\"q\" q 3 3.14 ~\n" "format: too few arguments for \"~a ~a\"" "format: ~d needs an integer, got 1.5"
-("a" "b" "c") ("a" "b" "" "c") "hi" "hi" "mix" "MIX"
-"a+b+c" "1, two, :three" 3 t "llo" ("a" "b") 2.5 nil
-"substring: range 2..9 is outside 0..3"
-3 [11 12]
-105 [101 102]
-"inside" "unbound symbol: kx"
 :user-reverse (1 2) ("alpha" "beta")
 ["io test error" #<stream build/io-test.txt closed>]
 error: unbound symbol: y

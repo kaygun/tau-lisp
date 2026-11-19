@@ -21,9 +21,4 @@
                  (* (get settings "width") (get settings "height"))
                  (/ (get settings "width") (float (get settings "height")))))
 
-; a word count, threaded with ->
-(println (-> "the cat and the hat"
-             (split _)
-             (foldl (lambda (m w) (assoc m w (+ 1 (get m w 0)))) {} _)
-             (filter (lambda ([w n]) (> n 1)) _)))
-(println (replace "2026-11-19" "-" "/"))
+(println (replace "2030-12-31" "-" "/"))
