@@ -100,7 +100,7 @@ v                ; [1 2 3]
 
 `def` binds a top-level name. It is meant for definitions, and redefining a
 name is allowed so that the REPL stays usable. Special-form names (`if`,
-`loop`, `let`, ...) cannot be redefined.
+`let`, `match`, ...; see [Special forms](#special-forms)) cannot be redefined.
 
 ## Definitions and functions
 
@@ -666,7 +666,7 @@ stops with exit status 1.
   | `hamt.c` | hash tries for maps and sets, value hashing |
   | `print.c` | printer |
   | `read.c` | reader |
-  | `eval.c` | environments, patterns, quasiquote, eval/apply, `loop`/`recur` |
+  | `eval.c` | environments, patterns, quasiquote, special forms, macro expansion, holes, `recur`, eval/apply |
   | `prim_num.c` | numbers |
   | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl` |
   | `prim_misc.c` | equality, types, output, errors (`%try`, `throw`, `%unwind-protect`), closures, `apply` |
