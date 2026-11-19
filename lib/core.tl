@@ -115,7 +115,7 @@
 (def %core-names #{})                       ; core names; set by %rebase-core
 
 (defun %qualify (%prefix %s) (if %prefix (symbol (str %prefix "/" %s)) %s))
-(defun %import-form? (%f) (and (list? %f) (= (car %f) 'import)))
+(defun %import-form? (%f) (%clause? %f 'import))
 (defun %def-name (%f)                       ; the name a top-level form defines, or nil
   (match %f
     ((%head %name & _) :when (and (contains? #{'def 'defun 'defmacro 'closure} %head)
