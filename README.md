@@ -32,6 +32,19 @@ make bench        # micro-benchmarks
 ./tau a.tl b.tl   # runs files in order; stops at the first error
 ```
 
+## Examples
+
+Each file in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
+
+| File | Shows |
+|---|---|
+| `fizzbuzz.tl` | `cond`, `match` on vectors, `loop`/`recur`, `map` |
+| `symbolic.tl` | symbolic differentiation with quoted patterns, guards, and quasiquote |
+| `closures.tl` | named closures, `extend-closure`, caller's scope; ends with a deliberate unbound-symbol error |
+| `sets.tl` | prime sieve, set algebra, a word-frequency map |
+| `queens.tl` | N-queens by backtracking over vectors |
+| `macros.tl` | `unless`/`when`, a threading macro, a macro that generates map literals |
+
 ## Syntax
 
 | Form | Meaning |
