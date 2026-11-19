@@ -24,39 +24,37 @@ PRIM(p_apply) {
   return apply(f, h);
 }
 
-/* ---------- errors ----------
- * (%try body handler): call (body); if it raises an error, call (handler err)
- * instead. The core library's try macro is built on this and unwind-protect. */
-PRIM(p_try) {
-  V *body = arg(&a, "%try"), *handler = arg(&a, "%try"), *clo = cur_clo;
+/* ---------- errors ---------- */
+/* Call (f), catching errors: 1 with *r set if it returned, 0 if it raised one
+ * (left in errval). Either way, the current closure is as it was before. */
+static int protect(V *f, V **r) {
+  V *clo = cur_clo;
   jmp_buf jb, *saved = errjmp;
   errjmp = &jb;
   if (setjmp(jb)) {
     errjmp = saved;
     cur_clo = clo;
-    return apply(handler, cons(errval, NIL));
+    return 0;
   }
-  V *r = apply(body, NIL);
+  *r = apply(f, NIL);
   errjmp = saved;
-  return r;
+  return 1;
+}
+/* (%try body handler): call (body); if it raises an error, call (handler err)
+ * instead. The core library's try macro is built on this and %unwind-protect. */
+PRIM(p_try) {
+  V *body = arg(&a, "%try"), *handler = arg(&a, "%try"), *r;
+  return protect(body, &r) ? r : apply(handler, cons(errval, NIL));
 }
 /* (%unwind-protect body cleanup): call (body), then (cleanup) whether body
  * returns or raises an error; an error is raised again after cleanup. The
  * finally clause of try, and with-open and with-process, are built on it. */
 PRIM(p_unwind_protect) {
-  V *body = arg(&a, "unwind-protect"), *cleanup = arg(&a, "unwind-protect"), *clo = cur_clo;
-  jmp_buf jb, *saved = errjmp;
-  errjmp = &jb;
-  if (setjmp(jb)) {
-    V *err = errval;
-    errjmp = saved;
-    cur_clo = clo;
-    apply(cleanup, NIL);
-    raise_value(err);
-  }
-  V *r = apply(body, NIL);
-  errjmp = saved;
+  V *body = arg(&a, "%unwind-protect"), *cleanup = arg(&a, "%unwind-protect"), *r;
+  int ok = protect(body, &r);
+  V *err = errval;
   apply(cleanup, NIL);
+  if (!ok) raise_value(err);
   return r;
 }
 PRIM(p_throw) { raise_value(arg(&a, "throw")); }

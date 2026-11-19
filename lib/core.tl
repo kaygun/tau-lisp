@@ -50,7 +50,7 @@
 ; internal error, or any value given to throw) is bound to e, which may be a
 ; pattern, and the handler's value is returned. finally runs last, whether or
 ; not an error occurred or the handler raised one.
-(defun %clause? (%f %head) (and (= (type %f) :list) (= (car %f) %head)))
+(defun %clause? (%f %head) (and (list? %f) (= (car %f) %head)))
 (defmacro try (& %forms)
   (let ((%body (filter (lambda (%f) (not (or (%clause? %f 'catch) (%clause? %f 'finally)))) %forms))
         (%catch (car (filter (%clause? _ 'catch) %forms)))
@@ -64,7 +64,15 @@
 
 ; ---------- small functions ----------
 (defun not (%x) (if %x nil t))
-(defun atom? (%x) (not (= (type %x) :list)))
+(defun list? (%x) (= (type %x) :list))      ; a non-empty list (nil is :nil)
+(defun symbol? (%x) (= (type %x) :symbol))
+(defun string? (%x) (= (type %x) :string))
+(defun number? (%x) (contains? #{:int :float} (type %x)))
+(defun vector? (%x) (= (type %x) :vector))
+(defun set? (%x) (= (type %x) :set))
+(defun map? (%x) (= (type %x) :map))
+(defun fn? (%x) (= (type %x) :fn))
+(defun atom? (%x) (not (list? %x)))
 (defun list (& %xs) %xs)
 (defun identity (%x) %x)
 (defun inc (%x) (+ %x 1))
@@ -107,11 +115,11 @@
 (def %core-names #{})                       ; core names; set by %rebase-core
 
 (defun %qualify (%prefix %s) (if %prefix (symbol (str %prefix "/" %s)) %s))
-(defun %import-form? (%f) (and (= (type %f) :list) (= (car %f) 'import)))
+(defun %import-form? (%f) (and (list? %f) (= (car %f) 'import)))
 (defun %def-name (%f)                       ; the name a top-level form defines, or nil
   (match %f
     ((%head %name & _) :when (and (contains? #{'def 'defun 'defmacro 'closure} %head)
-                                  (= (type %name) :symbol)) %name)
+                                  (symbol? %name)) %name)
     (_ nil)))
 
 (defun %rename (%x %names %prefix)          ; qualify uses of the module's names in code
@@ -132,8 +140,8 @@
 ; ((source . target) ...) for one import clause, after loading its module
 (defun %import-pairs (%clause)
   (match %clause
-    (%m :when (= (type %m) :symbol) (do (%load-module %m) nil))
-    ((%m %al) :when (and (= (type %m) :symbol) (= (type %al) :symbol) (not (= %al :from)))
+    (%m :when (symbol? %m) (do (%load-module %m) nil))
+    ((%m %al) :when (and (symbol? %m) (symbol? %al) (not (= %al :from)))
      (map (lambda (%n) (cons (%qualify %m %n) (%qualify %al %n))) (seq (%load-module %m))))
     (('* :from %m) (map (lambda (%n) (cons (%qualify %m %n) %n)) (seq (%load-module %m))))
     ((& %items) :when (contains? (into #{} %items) :from)

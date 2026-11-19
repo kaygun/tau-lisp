@@ -20,7 +20,7 @@ static uint64_t mix(uint64_t x) { /* splitmix64 finalizer */
   return x ^ (x >> 31);
 }
 
-uint64_t hash(V *x) {
+static uint64_t hash(V *x) {
   switch (x->t) {
   case T_INT: return mix((uint64_t)x->i);
   case T_FLT: {

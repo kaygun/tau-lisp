@@ -132,6 +132,8 @@
 (print (scale [1 2] 7) (let ((hk 3)) (map (+ hk _) [1])))
 (print (keys {:a 1}) (vals {:a 1}) (reverse [1 2 3]) (foldr cons nil [1 2]) (into #{} [1 1 2]) (hash-map :a 1 :b 2))
 (print (not nil) (atom? '(1)) (abs -3) (inc 1) (dec 1) (identity :x) (when t 1 2) (unless t 1))
+(print (core/map (lambda (p) (core/map p [1 2.5 "s" 'x [1] #{1} {:a 1} '(1) nil inc]))
+                 [number? string? symbol? vector? set? map? list? fn?]))
 ; --- modules
 (print (import mathx))
 (print (mathx/square 4) (mathx/bump-square 2) (mathx/sq-of 3) mathx/answer mathx/data mathx/uses-map)

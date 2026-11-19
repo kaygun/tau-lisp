@@ -118,7 +118,6 @@ V *closure_map(V *c);             /* a closure's visible bindings as a map */
 void defprim(const char *name, Prim f);
 
 /* hamt.c: maps and sets (a set stores each element as its own value) */
-uint64_t hash(V *x);
 V *hm_find(V *c, V *k); /* entry (key . value), or NULL */
 V *set_add(V *s, V *x);
 V *map_put(V *m, V *k, V *val);

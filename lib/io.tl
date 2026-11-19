@@ -39,23 +39,25 @@
 (def read %io-read)                                      ; (read s [n]): up to n bytes (default all), or nil
 (def write-bytes %io-write-bytes)
 
+; code that binds name to (opener args...), runs body, and closes the stream
+; afterwards, even on error. opener is the function itself, not its name: a
+; quoted name would not be renamed to io/..., and a function in code evaluates
+; to itself wherever the macro expands.
+(defun %guarded (opener binding body)
+  (let (((name & args) binding))
+    `(let ((,name (,opener ,@args)))
+       (%unwind-protect (lambda () ,body) (lambda () (close ,name))))))
+
 ; (with-open ((name path option ...) ...) body...) binds each name to an open
 ; stream, runs body, and closes the streams in reverse order, even on error.
 (defmacro with-open (bindings & body)
-  (foldr (lambda (b inner)
-           (let (((name & args) b))
-             `(let ((,name (open ,@args)))
-                (%unwind-protect (lambda () ,inner) (lambda () (close ,name))))))
-         `(do ,@body) bindings))
+  (foldr (%guarded open _ _) `(do ,@body) bindings))
 
 ; (with-process (name cmd option ...) body...) starts cmd with name bound to a
 ; stream reading its output (or, with :write, feeding its input). After body
 ; the stream is closed and the process waited for; (close name) inside body
 ; returns its exit status.
-(defmacro with-process (binding & body)
-  (let (((name & args) binding))
-    `(let ((,name (spawn ,@args)))
-       (%unwind-protect (lambda () ,@body) (lambda () (close ,name))))))
+(defmacro with-process (binding & body) (%guarded spawn binding `(do ,@body)))
 
 ; conveniences
 (defun slurp (path) (with-open ((s path)) (read-all s)))

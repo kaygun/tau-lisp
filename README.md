@@ -352,6 +352,8 @@ Arithmetic stays in integers until a float is involved.
   order. Ints and floats are never `=`: `(= 1 1.0)` is `nil`. Use `==` for
   numbers.
 - `(not x)`, `(atom? x)`, `(identity x)`
+- Type predicates: `number?`, `string?`, `symbol?`, `list?` (a non-empty
+  list; `nil` is not one), `vector?`, `set?`, `map?`, `fn?`
 - `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
   :vector :set :map :fn :closure :macro`.
 
@@ -566,7 +568,7 @@ values, and `=` compares them.
 Part of the language is written in tau-lisp itself, in `lib/core.tl`. The
 Makefile compiles it into the interpreter as a string, and it is loaded at
 startup. It defines `defmacro`, `defun`, `cond`, `and`, `or`, `loop`, `when`,
-`unless`, `->`, `try`, `import`, `not`,
+`unless`, `->`, `try`, `import`, `not`, the type predicates,
 `atom?`, `list`, `identity`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
 `vector`, `hash-set`, `hash-map`, `keys`, and `vals`. Functions that do a lot of
 work per call (`map`, `filter`, `foldl`, `range`, `apply`, `format`) stay in
