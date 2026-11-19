@@ -61,4 +61,19 @@ t nil 3 2 0 :x 2 nil
 25 4 36 12 12 3
 3 42 2
 3 t
+"first: alpha\n1 more\n"
+("a" "b") "HI\n"
+3 127
+:finally
+"caught: car: int is not a list" 42 "bad 1"
+[:again :inner]
+"out\nerr\n" ["out\n" 0 "err\n"]
+[[0 1] [127 128 255] nil]
+"read-line: build/bytes.bin is a binary stream; use read and write-bytes"
+"x = 10 and y = str1" "\"q\" q 3 3.14 ~\n" "format: too few arguments for \"~a ~a\"" "format: ~d needs an integer, got 1.5"
+("a" "b" "c") ("a" "b" "" "c") "hi" "hi" "mix" "MIX"
+"a+b+c" "1, two, :three" 3 t "llo" ("a" "b") 2.5 nil
+"substring: range 2..9 is outside 0..3"
+:user-reverse (1 2) ("alpha" "beta")
+["io test error" #<stream build/io-test.txt closed>]
 error: unbound symbol: y

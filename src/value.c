@@ -8,18 +8,28 @@
 
 V Nil = {.t = T_NIL}, True = {.t = T_TRUE};
 
-/* ---------- errors ---------- */
+/* ---------- errors ----------
+ * An error is a value: a message string from die (and the error function), or
+ * any value given to throw. Raising one jumps to the innermost handler (try,
+ * unwind-protect, or the top level, which prints it). */
 jmp_buf *errjmp;
+V *errval;
+_Noreturn void raise_value(V *v) {
+  errval = v;
+  fflush(stdout);
+  if (errjmp) longjmp(*errjmp, 1);
+  fprintf(stderr, "error: %s\n", v->t == T_STR ? v->str : tname(v)); /* no handler yet */
+  exit(1);
+}
 _Noreturn void die(const char *fmt, ...) {
   va_list ap;
-  fflush(stdout);
   va_start(ap, fmt);
-  fputs("error: ", stderr);
-  vfprintf(stderr, fmt, ap);
-  fputc('\n', stderr);
+  char *msg;
+  if (vasprintf(&msg, fmt, ap) < 0) msg = NULL;
   va_end(ap);
-  if (errjmp) longjmp(*errjmp, 1);
-  exit(1);
+  V *s = str(GC_STRDUP(msg ? msg : "out of memory"));
+  free(msg);
+  raise_value(s);
 }
 
 /* ---------- constructors ---------- */
@@ -71,6 +81,15 @@ V *intern(const char *name) {
   return s;
 }
 
+/* every symbol that has a global definition */
+V *global_names(void) {
+  V *names = NIL;
+  for (int i = 0; i < NBUCKETS; i++)
+    for (V *s = symtab[i]; s; s = s->sym.next)
+      if (s->sym.gval) names = cons(s, names);
+  return names;
+}
+
 V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_else;
 
 void init_symbols(void) {
@@ -92,7 +111,7 @@ void init_symbols(void) {
 
 static const char *tnames[] = {"nil", "bool", "int", "float", "symbol", "string", "list",
                                "vector", "set", "map", "fn", "fn", "closure", "macro",
-                               "recur", "node"};
+                               "recur", "node", "stream"};
 const char *tname(V *x) { return tnames[x->t]; }
 V *type_kw(V *x) {
   static V *kw[sizeof tnames / sizeof *tnames];

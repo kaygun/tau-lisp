@@ -1,4 +1,5 @@
-/* Equality, types, output, strings, errors, apply, closures. */
+/* Equality, types, output, strings, errors (try, throw, unwind-protect),
+ * apply, closures. */
 #include "tau.h"
 
 /* (= a b ...) is structural equality; use == to compare numbers by value */
@@ -22,6 +23,40 @@ PRIM(p_apply) {
   *t = iscons(a) ? seq(car(a)) : NIL;
   return apply(f, h, env);
 }
+
+/* ---------- errors ----------
+ * (%try body handler): call (body); if it raises an error, call (handler err)
+ * instead. The core library's try macro is built on this and unwind-protect. */
+PRIM(p_try) {
+  V *body = arg(&a, "%try"), *handler = arg(&a, "%try");
+  jmp_buf jb, *saved = errjmp;
+  errjmp = &jb;
+  if (setjmp(jb)) {
+    errjmp = saved;
+    return apply(handler, cons(errval, NIL), env);
+  }
+  V *r = apply(body, NIL, env);
+  errjmp = saved;
+  return r;
+}
+/* (unwind-protect body cleanup): call (body), then (cleanup) whether body
+ * returns or raises an error; an error is raised again after cleanup. */
+PRIM(p_unwind_protect) {
+  V *body = arg(&a, "unwind-protect"), *cleanup = arg(&a, "unwind-protect");
+  jmp_buf jb, *saved = errjmp;
+  errjmp = &jb;
+  if (setjmp(jb)) {
+    V *err = errval;
+    errjmp = saved;
+    apply(cleanup, NIL, env);
+    raise_value(err);
+  }
+  V *r = apply(body, NIL, env);
+  errjmp = saved;
+  apply(cleanup, NIL, env);
+  return r;
+}
+PRIM(p_throw) { raise_value(arg(&a, "throw")); }
 
 /* ---------- closures as values ---------- */
 PRIM(p_closure_extend) { /* (extend-closure C {:sym val ...}) */
@@ -47,6 +82,7 @@ PRIM(p_closure_map) { /* (closure->map C) : innermost binding of each name */
 void init_prim_misc(void) {
   defprim("=", p_eq); defprim("type", p_type);
   defprim("print", p_print); defprim("println", p_println); defprim("str", p_str);
-  defprim("error", p_error); defprim("apply", p_apply);
+  defprim("error", p_error); defprim("throw", p_throw); defprim("apply", p_apply);
+  defprim("%try", p_try); defprim("unwind-protect", p_unwind_protect);
   defprim("extend-closure", p_closure_extend); defprim("closure->map", p_closure_map);
 }

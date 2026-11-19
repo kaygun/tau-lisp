@@ -9,10 +9,15 @@ tau: $(OBJS)
 build/%.o: src/%.c src/tau.h | build
 	$(CC) $(CFLAGS) -Ibuild -c -o $@ $<
 
-# lib/core.tl is compiled in as a string literal
-build/main.o: build/core.inc
+# lib/core.tl, and every other lib/*.tl as a built-in module, are compiled in
+# as C string literals
+CSTRING = sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/'
+MODULES = $(filter-out lib/core.tl,$(wildcard lib/*.tl))
+build/main.o: build/core.inc build/stdlib.inc
 build/core.inc: lib/core.tl | build
-	sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/' $< > $@
+	$(CSTRING) $< > $@
+build/stdlib.inc: $(MODULES) | build
+	for f in $(MODULES); do printf '{"%s",\n' "$$(basename $$f .tl)"; $(CSTRING) $$f; printf '},\n'; done > $@
 
 build:
 	mkdir -p build

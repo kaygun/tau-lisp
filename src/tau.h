@@ -15,8 +15,11 @@
  *   prim_num.c   numbers (ints and floats)
  *   prim_coll.c  lists, vectors, sets, maps, range, map/filter/foldl
  *   prim_misc.c  equality, types, output, strings, errors, closures, apply
+ *   prim_io.c    streams (files, devices, processes)
+ *   prim_str.c   string functions for the string module
  *   main.c       driver, load, the core library
  *   ../lib/core.tl  the core library, in tau-lisp (macros, small functions)
+ *   ../lib/NAME.tl   built-in modules such as io, compiled in like core.tl
  *
  * Dependencies point downward only (hamt.c and value.c use each other for
  * equality and hashing of nested collections):
@@ -38,7 +41,7 @@ typedef struct V V;
 typedef V *(*Prim)(V *args, V *env);
 
 enum { T_NIL, T_TRUE, T_INT, T_FLT, T_SYM, T_STR, T_CONS, T_VEC, T_SET, T_MAP,
-       T_FN, T_PRIM, T_CLO, T_MAC, T_RECUR, T_NODE };
+       T_FN, T_PRIM, T_CLO, T_MAC, T_RECUR, T_NODE, T_STREAM };
 
 struct V {
   int t;
@@ -56,6 +59,10 @@ struct V {
      * Set and map: n entries in the hash trie at root (hamt.c). */
     struct { int n, cap; V **e; int *used; V *root; } vec;
     struct { V **k; } node; /* trie node: 16 slots */
+    /* file, device or pipe; f is NULL once closed. pid > 0 for a child
+     * process, whose exit status close stores; err holds its separately
+     * captured stderr. */
+    struct { FILE *f, *err; const char *name; int pid; short status, binary; } io;
     struct { V *name, *params, *body; } fn;
     struct { const char *name; Prim f; } prim;
     struct { V *name, *env; } clo; /* env: alist of (sym . val) */
@@ -81,7 +88,9 @@ extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_else;
 
 /* value.c */
 extern jmp_buf *errjmp;
-_Noreturn void die(const char *fmt, ...);
+extern V *errval;                      /* the error being raised */
+_Noreturn void raise_value(V *v);
+_Noreturn void die(const char *fmt, ...); /* raise a formatted message string */
 V *mk(int t);
 V *cons(V *a, V *d);
 /* Build a list front to back:  V *h = NIL, **t = &h;  t = push(t, x); ... */
@@ -92,6 +101,7 @@ V *flt(double d);
 V *str(const char *s);
 V *coll(int t, int n);
 V *intern(const char *name);
+V *global_names(void);            /* every symbol with a global definition */
 void init_symbols(void);
 int equal(V *a, V *b);
 V *vcopy(V *c, int n);
@@ -131,7 +141,7 @@ V *apply(V *f, V *args, V *env);
 V *bind(V *s, V *val, V *env);
 
 /* primitives: PRIM(p_foo) { ... } defines one, with args a and caller env */
-#define PRIM(name) static V *name(V *a, __attribute__((unused)) V *env)
+#define PRIM(name) static V *name(__attribute__((unused)) V *a, __attribute__((unused)) V *env)
 static inline V *arg(V **a, const char *who) {
   if (!iscons(*a)) die("%s: too few arguments", who);
   V *x = car(*a);
@@ -146,5 +156,7 @@ static inline long iarg(V **a, const char *who) {
 void init_prim_num(void);
 void init_prim_coll(void);
 void init_prim_misc(void);
+void init_prim_io(void);
+void init_prim_str(void);
 
 #endif

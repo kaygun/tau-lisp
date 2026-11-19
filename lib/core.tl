@@ -29,6 +29,23 @@
 (defmacro -> (x & forms)
   `(let ((%v ,x) ,@(map (lambda (%f) (list '%v (%fill %f))) forms)) %v))
 
+; (try body... (catch e handler...) (finally cleanup...)), catch and finally
+; both optional. An error raised in body (a message string from error or an
+; internal error, or any value given to throw) is bound to e, which may be a
+; pattern, and the handler's value is returned. finally runs last, whether or
+; not an error occurred or the handler raised one.
+(defun %clause? (%f %head) (and (= (type %f) :list) (= (car %f) %head)))
+(defmacro try (& %forms)
+  (let ((%body (filter (lambda (%f) (not (or (%clause? %f 'catch) (%clause? %f 'finally)))) %forms))
+        (%catch (car (filter (%clause? _ 'catch) %forms)))
+        (%finally (car (filter (%clause? _ 'finally) %forms)))
+        (%guarded (if %catch
+                      `(%try (lambda () ,@%body) (lambda (,(car (cdr %catch))) ,@(cdr (cdr %catch))))
+                      `(do ,@%body))))
+    (if %finally
+        `(unwind-protect (lambda () ,%guarded) (lambda () ,@(cdr %finally)))
+        %guarded)))
+
 ; ---------- small functions ----------
 (defun not (%x) (if %x nil t))
 (defun atom? (%x) (not (= (type %x) :list)))
@@ -63,14 +80,15 @@
 ;   (m al)                     ... and also bind al/name for each name
 ;   (a (b c) ... :from m)      bind a to m/a and c to m/b
 ;   (* :from m)                bind every name m defines
-; Module m is the file m.tl (geo.shapes is geo/shapes.tl) in the script's
-; directory, the current directory, or a directory on $TAU_PATH, and is loaded
-; once. Its top-level names (def, defun, defmacro, closure) are stored as m/name:
+; Module m is a built-in module (lib/m.tl, compiled in), or else the file m.tl
+; (geo.shapes is geo/shapes.tl) in the script's directory, the current
+; directory, or a directory on $TAU_PATH. It is loaded once. Its top-level names (def, defun, defmacro, closure) are stored as m/name:
 ; every use of them in the module's code, except in quoted data, is renamed
 ; before the code runs. So helpers stay private to the module, and macro
 ; templates refer to the module's own functions wherever they expand. Imports
 ; inside a module bind m-qualified names and run before the module's other forms.
 (def %modules {})                           ; module name -> set of its names
+(def %core-names #{})                       ; core names; set by %rebase-core
 
 (defun %qualify (%prefix %s) (if %prefix (symbol (str %prefix "/" %s)) %s))
 (defun %import-form? (%f) (and (= (type %f) :list) (= (car %f) 'import)))
@@ -82,7 +100,9 @@
 
 (defun %rename (%x %names %prefix)          ; qualify uses of the module's names in code
   (let ((%y (match (type %x)
-              (:symbol (if (contains? %names %x) (%qualify %prefix %x) %x))
+              (:symbol (cond ((contains? %names %x) (%qualify %prefix %x))
+                             ((contains? %core-names %x) (%qualify 'core %x))
+                             (else %x)))
               (:list (if (= (car %x) 'quote)
                          %x
                          (cons (%rename (car %x) %names %prefix) (%rename (cdr %x) %names %prefix))))
@@ -123,14 +143,28 @@
 (defun %load-module (%m)                    ; the set of names module %m defines
   (if (contains? %modules %m)
       (get %modules %m)
-      (let ((%path (%find-module (str %m))))
-        (unless %path (error "import: cannot find module " %m))
-        (let ((%forms (read-file %path))
-              (%defs (into #{} (filter identity (map %def-name %forms)))))
-          (def %modules (assoc %modules %m %defs)) ; registered first, so cycles stop
-          (let ((%names (foldl (lambda (%ns %f)
-                                 (if (%import-form? %f) (into %ns (%do-import (cdr %f) %m)) %ns))
-                               %defs %forms)))
-            (foldl (lambda (%r %f) (if (%import-form? %f) %r (eval (%rename %f %names %m))))
-                   nil %forms)
-            %defs)))))
+      (let ((%forms (or (%builtin-module (str %m))
+                        (let ((%path (%find-module (str %m))))
+                          (unless %path (error "import: cannot find module " %m))
+                          (read-file %path))))
+            (%defs (into #{} (filter identity (map %def-name %forms)))))
+        (def %modules (assoc %modules %m %defs)) ; registered first, so cycles stop
+        (let ((%names (foldl (lambda (%ns %f)
+                               (if (%import-form? %f) (into %ns (%do-import (cdr %f) %m)) %ns))
+                             %defs %forms)))
+          (foldl (lambda (%r %f) (if (%import-form? %f) %r (eval (%rename %f %names %m))))
+                 nil %forms)
+          %defs))))
+
+; ---------- the core library as a module ----------
+; The interpreter calls this once, after loading this file. Every global name
+; that exists now (the C primitives and this file's definitions) becomes
+; core/name, this file is evaluated again with its references renamed to
+; core/..., and modules are renamed the same way. So user code that redefines
+; map, say, changes its own `map` but not the one the library and modules use.
+(defun %rebase-core ()
+  (let ((%names (into #{} (%globals))))
+    (foldl (lambda (%r %n) (eval (list 'def (%qualify 'core %n) (list 'quote (eval %n))))) nil %names)
+    (foldl (lambda (%r %f) (eval (%rename %f %names 'core))) nil %core-forms)
+    (foldl (lambda (%r %n) (eval (list 'def %n (list 'quote (eval (%qualify 'core %n)))))) nil %names)
+    (def core/%core-names %names)))          ; read by the renamed module loader

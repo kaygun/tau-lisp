@@ -7,6 +7,10 @@
 
 static char *script_dir; /* directory of the script given on the command line */
 
+static void report(V *err) { /* an uncaught error reaching the top level */
+  fprintf(stderr, "error: %s\n", err->t == T_STR ? err->str : vstr(err));
+}
+
 static int run(FILE *f, int interactive) {
   Rd r = {f, 1};
   volatile int ok = 1;
@@ -14,6 +18,7 @@ static int run(FILE *f, int interactive) {
     jmp_buf jb, *saved = errjmp;
     errjmp = &jb;
     if (setjmp(jb)) {
+      report(errval);
       ok = 0;
       if (!interactive) { errjmp = saved; return 0; }
       int c;
@@ -51,18 +56,34 @@ PRIM(p_load) {
 }
 
 /* ---------- primitives for modules (import itself is in lib/core.tl) ---------- */
-PRIM(p_read_file) { /* (read-file "path") : every form in the file, as a list */
-  V *p = arg(&a, "read-file");
-  if (p->t != T_STR) die("read-file: expected a path string");
-  FILE *f = fopen(p->str, "r");
-  if (!f) die("read-file: cannot open %s", p->str);
+static V *read_forms(FILE *f) {
   Rd r = {f, 1};
   V *forms = NIL, **t = &forms;
   for (V *x; (x = read1(&r)) != eof_marker;) t = push(t, x);
   fclose(f);
   return forms;
 }
+PRIM(p_read_file) { /* (read-file "path") : every form in the file, as a list */
+  V *p = arg(&a, "read-file");
+  if (p->t != T_STR) die("read-file: expected a path string");
+  FILE *f = fopen(p->str, "r");
+  if (!f) die("read-file: cannot open %s", p->str);
+  return read_forms(f);
+}
+
+/* lib/NAME.tl files other than core.tl, compiled in by the Makefile as {name, source} */
+static const struct { const char *name, *src; } builtin_modules[] = {
+#include "stdlib.inc"
+    {NULL, NULL}};
+PRIM(p_builtin_module) { /* (%builtin-module "io") : the module's forms, or nil */
+  V *m = arg(&a, "%builtin-module");
+  for (int i = 0; builtin_modules[i].name; i++)
+    if (!strcmp(builtin_modules[i].name, m->str))
+      return read_forms(fmemopen((void *)builtin_modules[i].src, strlen(builtin_modules[i].src), "r"));
+  return NIL;
+}
 PRIM(p_eval) { return eval(arg(&a, "eval"), NIL); } /* (eval form), at top level */
+PRIM(p_globals) { return global_names(); }
 PRIM(p_symbol) {
   V *s = arg(&a, "symbol");
   if (s->t != T_STR) die("symbol: expected a string");
@@ -99,12 +120,22 @@ int main(int argc, char **argv) {
   init_prim_num();
   init_prim_coll();
   init_prim_misc();
+  init_prim_io();
+  init_prim_str();
   defprim("load", p_load); defprim("read-file", p_read_file); defprim("eval", p_eval);
   defprim("symbol", p_symbol); defprim("%find-module", p_find_module);
+  defprim("%builtin-module", p_builtin_module); defprim("%globals", p_globals);
 
+  /* Load the core library, then rebase it as the module `core` (see the end of
+   * lib/core.tl), so redefining a core name in user code can't break it. */
   FILE *pf = fmemopen((void *)core, sizeof core - 1, "r");
   if (!run(pf, 0)) return 1;
   fclose(pf);
+  pf = fmemopen((void *)core, sizeof core - 1, "r");
+  intern("%core-forms")->sym.gval = read_forms(pf);
+  FILE *rebase = fmemopen("(%rebase-core)", 14, "r");
+  if (!run(rebase, 0)) return 1;
+  fclose(rebase);
 
   if (argc == 1) return run(stdin, isatty(0)) ? 0 : 1;
   script_dir = GC_STRDUP(argv[1]);

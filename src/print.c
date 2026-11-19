@@ -68,6 +68,9 @@ void print(V *x, FILE *f, int rd) {
     fputc('>', f);
     break;
   case T_RECUR: fputs("#<recur>", f); break;
+  case T_STREAM:
+    fprintf(f, "#<%s %s%s>", x->io.binary ? "binary-stream" : "stream", x->io.name, x->io.f ? "" : " closed");
+    break;
   }
 }
 

@@ -8,7 +8,15 @@ A small, immutable-by-default Lisp-1 written in C11. It was inspired by
 - **named closures**: functions capture nothing, and you choose the
   environment a call runs in with `with-closure`
 - tail-call elimination and Clojure-style `loop` / `recur`
-- integers and floats
+- **holes** for partial application, `(map (+ 10 _) xs)`, and a hole-based
+  threading macro `->`
+- **modules** with Python-style imports: `(import (mean (stddev sd) :from stats))`
+- `try` / `catch` / `finally`, with any value as an error
+- `(format "x = ~a" x)` and a `string` module
+- an `io` module: `with-open` for files, pipes and devices (text or bytes), and
+  `with-process` for reading a command's output, with its stderr, as a stream
+- persistent hash-trie maps and sets, integers and floats
+- a core library written in tau-lisp itself (`lib/core.tl`)
 
 ```lisp
 (defun area (shape)
@@ -34,7 +42,8 @@ make bench        # micro-benchmarks
 
 ## Examples
 
-Each file in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
+Each program in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
+`stats.tl` is a module, imported by `modules.tl`.
 
 | File | Shows |
 |---|---|
@@ -45,6 +54,8 @@ Each file in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
 | `queens.tl` | N-queens by backtracking over vectors |
 | `macros.tl` | holes, `->` threading, a macro that generates map literals |
 | `modules.tl` | importing the `stats.tl` module: qualified names, an alias, selected names |
+| `io.tl` | files with `with-open`, processes with `with-process`, `slurp`, `spit`, `run` |
+| `strings.tl` | `format`, parsing a config file with `split`/`strip`, a word count |
 
 ## Syntax
 
@@ -405,10 +416,12 @@ A module is a file of definitions. `import` loads it and binds its names:
 | `(a (b c) ... :from m)` | bind `a` to `m/a` and `c` to `m/b` |
 | `(* :from m)` | bind every name `m` defines |
 
-- **Finding modules.** Module `m` is the file `m.tl`, and `geo.shapes` is
-  `geo/shapes.tl`. It's searched for in the directory of the script being run,
-  then the current directory, then each directory in `$TAU_PATH`
-  (colon-separated). A module is loaded once, however often it's imported.
+- **Finding modules.** Built-in modules (currently `io` and `string`) are compiled into the
+  interpreter and found first. Otherwise module `m` is the file `m.tl`, and
+  `geo.shapes` is `geo/shapes.tl`. It's searched for in the directory of the
+  script being run, then the current directory, then each directory in
+  `$TAU_PATH` (colon-separated). A module is loaded once, however often it's
+  imported.
 - **What a module defines.** Its top-level `def`, `defun`, `defmacro`, and
   `closure` names. They're stored as `m/name`, and every use of them in the
   module's code is renamed accordingly before the code runs. Quoted data is not
@@ -425,17 +438,124 @@ A module is a file of definitions. `import` loads it and binds its names:
 - Imported names are bound to the values at import time.
 - Names defined by your own macros (anything other than the four forms above)
   are not detected, and stay global.
+- **Core names are protected.** The core library is itself a module, `core`:
+  every built-in name is also available as `core/name`, and the library and all
+  modules refer to `core/...` internally. So if your code redefines `map` or
+  `reverse`, or imports a module's `map` with `(* :from m)`, your own code sees
+  the new definition, but the library and other modules keep working. (A
+  consequence: library functions print as `#<fn core/reverse>`.)
+
+## The `io` module
+
+`(import io)` gives streams over files, devices, pipes, and child processes.
+
+```lisp
+(import (with-open with-process read-line write-line read-lines errors :from io))
+
+(with-open ((in "data.txt")                ; :read is the default mode
+            (out "copy.txt" :write))       ; also :append and :update
+  (write-line out (read-line in)))         ; both streams are closed afterwards
+
+(with-process (p ["ls" "-1" "/"])          ; a vector of words: no shell
+  (read-lines p))                          ; the command's output (and stderr)
+(with-process (p "make" :stderr :separate) ; keep stderr apart from the output
+  [(read-lines p) (errors p)])
+(with-process (p "sort > out.txt" :write)  ; a string runs through sh -c
+  (write-line p "b") (write-line p "a"))   ; :write feeds the command's input
+```
+
+`with-open` takes `let`-style bindings `(name path option ...)` and closes the
+streams in reverse order when its body finishes, **including when the body
+raises an error** (which then continues to the nearest `try`, or the top
+level). `with-process` binds one stream `(name command option ...)`; when its
+body finishes, the stream is closed and the process is waited for. `(close p)`
+inside the body returns the exit status (`127` if the command could not be
+run); closing a stream again just returns the status again.
+
+**Options** for files and processes:
+
+| Option | Meaning |
+|---|---|
+| `:read` `:write` `:append` `:update` | the direction; `:read` is the default. Processes take `:read` (read their output) or `:write` (feed their input) |
+| `:text`, `:binary` | a text stream (the default) or a byte stream |
+| `:stderr :merge` | a process's stderr goes into the stream with its output. The default for `:read` |
+| `:stderr :separate` | stderr is collected on its own, read with `(errors p)`. The default for `:write` |
+| `:stderr :inherit` | stderr is left on the terminal |
+
+**Text and byte streams** have separate operations; using one on the other
+kind of stream is an error that names the right operation.
+
+| Text streams | Byte streams (`:binary`) |
+|---|---|
+| `(read-line s)`: the next line without its newline, or `nil` at the end | `(read s [n])`: up to `n` bytes (default all) as a vector of values 0-255, or `nil` at the end |
+| `(read-lines s)`: the remaining lines, as a list | `(write-bytes s bytes)`: write a vector or list of byte values |
+| `(read-all s)`: the rest of the stream as a string | |
+| `(write s x ...)`, `(write-line s x ...)`: write the `x`s, printed as by `str` | |
+
+| Function | Description |
+|---|---|
+| `(open path option ...)`, `(spawn cmd option ...)` | open a stream directly (closed by `close`, or when garbage collected) |
+| `(close s)`, `(flush s)`, `(binary? s)` | close (returns a process's exit status, 0 for a file); flush; test |
+| `(errors p)` | what a process with `:stderr :separate` has written to stderr so far |
+| `(slurp path)`, `(spit path x ...)` | read a whole file; write one |
+| `(run cmd)` | run a command and return its output (with stderr) as a string |
+| `stdin`, `stdout`, `stderr` | the standard streams |
+
+Devices are opened like files, e.g. `(open "/dev/null" :write)`.
+
+## Strings
+
+**Formatting.** `(format control arg ...)` returns a string with each
+directive in `control` replaced, in order, by an argument:
+
+```lisp
+(format "x = ~a and y = ~a" 10 "str1")     ; "x = 10 and y = str1"
+(format "~s has ~d items, ~,2f each~%" "box" 3 1.5)   ; "\"box\" has 3 items, 1.50 each\n"
+(format io/stdout "done: ~a~%" result)       ; a stream first: write it there
+```
+
+| Directive | Meaning |
+|---|---|
+| `~a` | the argument printed as by `str` (strings raw) |
+| `~s` | the argument printed readably, as by `print` (strings quoted) |
+| `~d` | an integer |
+| `~f`, `~,Nf` | a number as a float, with 6 or `N` decimals |
+| `~%`, `~~` | a newline, a tilde |
+
+Too few or too many arguments, or an unknown directive, is an error.
+
+**The `string` module.** `(import string)` or, e.g.,
+`(import (split strip upper :from string))`:
+
+| Function | Description |
+|---|---|
+| `(split s)`, `(split s sep)` | split on runs of whitespace (ignoring it at the ends), or on each `sep`: `(split "a,,b" ",")` gives `("a" "" "b")` |
+| `(strip s [chars])`, `lstrip`, `rstrip` | remove whitespace (or the given characters) from both ends, the left, or the right |
+| `(lower s)`, `(upper s)` | change the case of ASCII letters |
+| `(replace s old new)` | replace every occurrence of `old` |
+| `(join sep xs)` | the `xs`, printed as by `str`, with `sep` between them |
+| `(find s sub [start])` | the index of `sub` at or after `start`, or `nil` |
+| `(starts-with? s x)`, `(ends-with? s x)` | prefix and suffix tests |
+| `(substring s start [end])` | the bytes from `start` up to `end`; negative indices count from the end |
+| `(chars s)` | the characters, as one-character strings |
+| `(to-number s)` | an int or float, or `nil` if `s` isn't a number |
+
+Strings are byte strings: `count`, `find`, and `substring` count bytes, and
+`lower`/`upper` change ASCII letters only. `str` builds strings from any
+values, and `=` compares them.
 
 ## The core library
 
 Part of the language is written in tau-lisp itself, in `lib/core.tl`. The
 Makefile compiles it into the interpreter as a string, and it is loaded at
-startup. It defines `defmacro`, `defun`, `when`, `unless`, `->`, `import`, `not`,
+startup. It defines `defmacro`, `defun`, `when`, `unless`, `->`, `try`, `import`, `not`,
 `atom?`, `list`, `identity`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
 `vector`, `hash-set`, `hash-map`, `keys`, and `vals`. Functions that do a lot of
-work per call (`map`, `filter`, `foldl`, `range`, `apply`) stay in C. `import`
-is in the library too; C supplies only `read-file`, `eval`, `symbol`, and the
-module search.
+work per call (`map`, `filter`, `foldl`, `range`, `apply`, `format`) stay in
+C. `import` and `try` are in the library too, over small C primitives
+(`read-file`, `eval`, `symbol`, the module search; `%try`). The built-in
+modules `io` and `string` are written the same way, in `lib/io.tl` and
+`lib/string.tl`.
 
 **Reserved names.** Since a function passed to a library function sees that
 function's local variables, all library locals start with `%`. Don't use `%`
@@ -449,18 +569,39 @@ primitives, which add no bindings, so library locals never hide each other.
 | `(print x ...)` | print readably (strings keep their quotes), then a newline |
 | `(println x ...)` | print with strings raw, then a newline |
 | `(str x ...)` | concatenate the printed forms into a string |
-| `(error x ...)` | raise an error with a message |
+| `(format control x ...)` | build a string from directives (see [Strings](#strings)); with a stream first, write it there |
+| `(error x ...)` | raise an error whose value is the message, the `x`s printed as by `str` |
+| `(throw v)` | raise an error whose value is `v` (any value) |
 | `(load "file.tl")` | evaluate a file (no module renaming; prefer `import`) |
 | `(read-file "file.tl")` | every form in a file, as a list |
 | `(eval form)` | evaluate a form at top level |
 | `(symbol "name")` | the symbol with that name |
+| `(unwind-protect body cleanup)` | call the function `body`, then the function `cleanup`, even if `body` raises an error |
 
 Values that have no literal syntax print in angle brackets: `#<fn name>` for
 functions, built-in or not (`#<fn anonymous>` for an unnamed one),
-`#<macro name>`, and `#<closure name {binding value ...}>`, which shows the
-closure's visible bindings, as `closure->map` returns them.
+`#<macro name>`, `#<closure name {binding value ...}>`, which shows the
+closure's visible bindings, as `closure->map` returns them, and
+`#<stream name>` or `#<binary-stream name>`, followed by `closed` once closed.
 
-An error aborts the current top-level form. The REPL then continues; a script
+## Errors
+
+An error is a value: the message string of a built-in error or of `error`, or
+whatever was given to `throw`. `try` catches it:
+
+```lisp
+(try (car 5) (catch e (str "caught: " e)))        ; "caught: car: int is not a list"
+(try (throw {:code 42}) (catch {:code c} c))      ; 42: the catch variable is a pattern
+(try (risky) (catch e (log e) :fallback) (finally (cleanup)))
+```
+
+`(try body... (catch e handler...) (finally cleanup...))` evaluates `body`. If
+it raises an error, the error is bound to `e` (which may be any pattern) and
+the handler's value is returned. `finally` runs last in every case, including
+when the handler itself raises an error. Both clauses are optional. A handler
+can raise again, with `throw` or `error`, to pass the error outward.
+
+An uncaught error aborts the current top-level form. The REPL then continues; a script
 stops with exit status 1.
 
 ## Implementation notes
@@ -493,8 +634,12 @@ stops with exit status 1.
   are dispatched on an id stored in their symbol, and symbols are interned in a
   hash table.
 - `make bench` runs `bench/bench.tl`, a set of micro-benchmarks.
-- **Core library:** the Makefile turns `lib/core.tl` into `build/core.inc`, a C
-  string literal that `main.c` includes and evaluates before anything else.
+- **Core library and built-in modules:** the Makefile turns `lib/core.tl` into
+  `build/core.inc`, and every other `lib/*.tl` into an entry of
+  `build/stdlib.inc`, as C string literals that `main.c` includes. The core
+  library is evaluated at startup and then rebased as the module `core`; the
+  others are loaded when imported. Adding a file to `lib/` adds a built-in
+  module.
 - **Source layout** (`src/`):
 
   | File | Contents |
@@ -507,6 +652,10 @@ stops with exit status 1.
   | `eval.c` | environments, patterns, quasiquote, eval/apply, `loop`/`recur` |
   | `prim_num.c` | numbers |
   | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl` |
-  | `prim_misc.c` | equality, types, I/O, closures, `apply` |
+  | `prim_misc.c` | equality, types, output, errors (`try`, `throw`, `unwind-protect`), closures, `apply` |
+  | `prim_io.c` | streams over files, devices and processes |
+  | `prim_str.c` | `format`, and string functions for the `string` module |
   | `main.c` | REPL, file runner, `load`, `read-file`, `eval`, `symbol`, module search, loading the core library |
   | `../lib/core.tl` | the core library, in tau-lisp |
+  | `../lib/io.tl` | the built-in `io` module |
+  | `../lib/string.tl` | the built-in `string` module |
