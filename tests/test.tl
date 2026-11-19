@@ -45,7 +45,7 @@
 (defun scaled (v) (* v factor))      ; factor is free
 (def factor 100)                    ; global fallback
 (print (scaled 2))
-(print (let ((factor 3)) (scaled 2)))    ; plain call: caller's environment
+(print (let ((factor 3)) (scaled 2)))    ; lexical scope: the caller's factor is not seen
 (closure tripler ((factor 3)))
 (closure tenx ((factor 10) (offset 1)))
 (print (with-closure tripler (scaled 2)) (with-closure tenx (+ offset (scaled 2))))
@@ -169,6 +169,14 @@
 (print (replace "a-b-c" "-" "+") (join ", " [1 "two" :three]) (find "hello" "l" 3) (starts-with? "hello" "he")
        (substring "hello" -3) (chars "ab") (to-number "2.5") (to-number "x"))
 (print (try (substring "abc" 2 9) (catch e e)))
+; lexical scope: returned lambdas keep their variables; a function's own lexical
+; bindings win over the closure, which supplies only free names
+(defun adder (n) (lambda (x) (+ x n)))
+(print ((adder 1) 2) (core/map (adder 10) [1 2]))   ; core/: map was replaced by mathx's above
+(closure kc ((k 1) (kx 100)))
+(def uses-k (let ((k 5)) (lambda () (+ k kx))))   ; k lexical, kx free
+(print (with-closure kc (uses-k)) (with-closure kc (core/map (lambda (x) (+ x kx)) [1 2])))
+(print (try (with-closure kc (error "inside")) (catch e e)) (try kx (catch e e)))
 ; core names stay intact for the library and modules when user code redefines them
 (defun reverse (xs) :user-reverse)
 (print (reverse [1 2]) (foldr cons nil [1 2]) (with-open ((s "build/io-test.txt")) (read-lines s)))

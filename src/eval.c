@@ -1,8 +1,10 @@
 /* Evaluator.
  *
- * Environments are alists ((sym . val) ...); lookup falls back to the global
- * definition stored on the symbol. Functions capture nothing: a call runs in
- * the caller's environment, and (with-closure C body...) runs body in C.
+ * Scope is lexical: environments are alists ((sym . val) ...), and a function
+ * keeps the environment it was created in. A name a function leaves free is
+ * looked up in the current closure, set by (with-closure C body...), and then
+ * in the global definition stored on the symbol. So a function's own lexical
+ * bindings win over the closure, and the closure supplies the rest.
  *
  * Every tail position loops (goto tail) instead of recursing, and (recur ...)
  * re-enters the function this eval invocation is running, or hands its values
@@ -12,43 +14,17 @@
 #include <string.h>
 
 /* ---------- environments ---------- */
+V *cur_clo = NIL; /* the bindings of the current closure (with-closure) */
+
 static V *lookup(V *s, V *env) {
-  for (; env != NIL; env = cdr(env))
-    if (car(car(env)) == s) return cdr(car(env));
+  for (int scope = 0; scope < 2; scope++, env = cur_clo) /* lexical, then the closure */
+    for (; env != NIL; env = cdr(env))
+      if (car(car(env)) == s) return cdr(car(env));
   if (s->sym.gval) return s->sym.gval;
   die("unbound symbol: %s", s->sym.name);
 }
 
 V *bind(V *s, V *val, V *env) { return cons(cons(s, val), env); }
-
-/* Calls run in the caller's environment, so loops would stack up shadowed
- * bindings. prune() drops, from the old part of an env, the nearest older
- * binding of each newly bound symbol (bounded scan; correctness never
- * depends on it because shadowed bindings are invisible anyway). */
-static V *prune(V *top, V *base) {
-  V *syms[32], *e;
-  int n = 0;
-  for (e = top; e != base && n < 32; e = cdr(e)) syms[n++] = car(car(e));
-  if (e != base || n == 0) return top;
-  /* pass 1: find the shadowed cells within the scan budget, without allocating */
-  V *hits[32], *last = NULL;
-  int nh = 0, budget = 64;
-  for (e = base; e != NIL && nh < n && budget-- > 0; e = cdr(e))
-    for (int i = 0; i < n; i++)
-      if (syms[i] == car(car(e))) { syms[i] = NULL; hits[nh++] = e; last = e; break; }
-  if (!nh) return top;
-  /* pass 2: copy the new bindings and the old prefix through the last hit, minus the hits */
-  V *head = NIL, **t = &head;
-  for (e = top; e != base; e = cdr(e)) t = push(t, car(e));
-  for (e = base;; e = cdr(e)) {
-    int hit = 0;
-    for (int i = 0; i < nh; i++) if (hits[i] == e) { hit = 1; break; }
-    if (!hit) t = push(t, car(e));
-    if (e == last) break;
-  }
-  *t = cdr(last);
-  return head;
-}
 
 /* ---------- pattern matching ----------
  * Patterns: _  sym  literal  :keyword  'quoted  (p ... & rest)  (p . rest)
@@ -151,16 +127,16 @@ static V *evlis(V *l, V *env) {
   return head;
 }
 
-static V *mkfn(int t, V *name, V *params, V *body) {
+static V *mkfn(int t, V *name, V *params, V *body, V *env) {
   V *f = mk(t);
   f->fn.name = name;
   f->fn.params = params;
   f->fn.body = body;
+  f->fn.env = env;
   return f;
 }
 
 static V *let_bindings(V *bs, V *env) {
-  V *base = env;
   if (bs != NIL && !iscons(bs)) die("bindings must be a list of (pattern expr)");
   for (; iscons(bs); bs = cdr(bs)) {
     V *b = car(bs);
@@ -168,18 +144,17 @@ static V *let_bindings(V *bs, V *env) {
     V *val = eval(car(cdr(b)), env);
     if (!match(car(b), val, &env)) match_fail("let pattern", car(b), val);
   }
-  return prune(env, base);
+  return env;
 }
 
-
-/* Bind a function's name and parameters on top of the caller's env. */
-static V *enter(V *f, V *args, V *base) {
-  V *env = base;
+/* Bind a function's name and parameters on top of the env it was created in. */
+static V *enter(V *f, V *args) {
+  V *env = f->fn.env;
   if (f->fn.name != NIL) env = bind(f->fn.name, f, env);
   if (!match(f->fn.params, args, &env))
     die("bad call to %s: arguments %s do not match parameters %s", name_of(f->fn.name), vstr(args),
         vstr(f->fn.params));
-  return prune(env, base);
+  return env;
 }
 
 static V *eval_body(V *body, V *env) {
@@ -201,13 +176,12 @@ static V *eval_loop(V *a, V *env) {
     for (; iscons(ps) && iscons(vals); ps = cdr(ps), vals = cdr(vals))
       if (!match(car(ps), car(vals), &e)) match_fail("recur value for", car(ps), car(vals));
     if (ps != NIL || vals != NIL) die("recur: wrong number of values for loop");
-    e = prune(e, base);
   }
 }
 
 /* A call with holes, (f a _ b _), evaluates f and the other arguments now and
  * returns (lambda (%1 %2) ('f 'a %1 'b %2)): partial application that
- * captures values, since functions do not capture variables. */
+ * captures their values at that moment. */
 static int has_hole(V *a) {
   for (; iscons(a); a = cdr(a)) if (car(a) == S_under) return 1;
   return 0;
@@ -230,7 +204,7 @@ static V *hole_fn(V *f, V *a, V *env) {
     pt = push(pt, p);
     ct = push(ct, p);
   }
-  return mkfn(T_FN, NIL, params, cons(call, NIL));
+  return mkfn(T_FN, NIL, params, cons(call, NIL), NIL);
 }
 
 /* Evaluate all but the last form of body, then continue with the last one in
@@ -246,9 +220,9 @@ static V *hole_fn(V *f, V *a, V *env) {
 
 /* ---------- eval ---------- */
 V *eval(V *x, V *env) {
-  /* The function whose body this invocation is running (in tail position),
-   * and the env it was called from: (recur ...) re-enters it directly. */
-  V *self = NULL, *selfbase = NIL;
+  /* The function whose body this invocation is running (in tail position):
+   * (recur ...) re-enters it directly. */
+  V *self = NULL;
 tail:
   switch (x->t) {
   case T_SYM: return iskw(x) ? x : lookup(x, env);
@@ -291,7 +265,7 @@ tail:
   case F_LAMBDA: case F_MACRO: { /* (lambda [name] params body...) */
     V *name = NIL;
     if (car(a)->t == T_SYM) { name = car(a); a = cdr(a); }
-    return mkfn(op->sym.form == F_LAMBDA ? T_FN : T_MAC, name, car(a), cdr(a));
+    return mkfn(op->sym.form == F_LAMBDA ? T_FN : T_MAC, name, car(a), cdr(a), env);
   }
   case F_DEF: { /* (def name expr) : top-level definition */
     V *t = car(a);
@@ -309,16 +283,19 @@ tail:
     if (name != NIL) name->sym.gval = c;
     return c;
   }
-  case F_WITH: { /* (with-closure C body...) : body runs in C only */
-    V *c = eval(car(a), env);
+  case F_WITH: { /* (with-closure C body...) : C supplies free names, during body */
+    V *c = eval(car(a), env), *outer = cur_clo;
     if (c->t != T_CLO) die("with-closure: %s is not a closure", tname(c));
-    env = c->clo.env;
-    TAIL_BODY(cdr(a));
+    cur_clo = c->clo.env;
+    V *r = eval_body(cdr(a), env);
+    cur_clo = outer;
+    if (r->t == T_RECUR && self) { env = enter(self, r->c.a); TAIL_BODY(self->fn.body); }
+    return r;
   }
   case F_RECUR: {
     V *vals = evlis(a, env);
     if (self) {
-      env = enter(self, vals, selfbase);
+      env = enter(self, vals);
       TAIL_BODY(self->fn.body);
     }
     V *rv = mk(T_RECUR); /* handed back to the enclosing loop or apply */
@@ -342,10 +319,10 @@ tail:
   }
   }
 
-  /* application: the callee runs in the caller's environment */
+  /* application */
   V *f = eval(op, env);
   if (f->t == T_MAC) { /* expand with unevaluated args, then evaluate */
-    V *menv = NIL;
+    V *menv = f->fn.env;
     if (!match(f->fn.params, a, &menv)) die("bad macro call to %s", name_of(f->fn.name));
     x = eval_body(f->fn.body, menv);
     goto tail;
@@ -354,19 +331,18 @@ tail:
   V *args = evlis(a, env);
   if (f->t == T_FN) {
     self = f;
-    selfbase = env;
-    env = enter(f, args, env);
+    env = enter(f, args);
     TAIL_BODY(f->fn.body);
   }
-  return apply(f, args, env);
+  return apply(f, args);
 }
 
-V *apply(V *f, V *args, V *env) {
+V *apply(V *f, V *args) {
   switch (f->t) {
-  case T_PRIM: return f->prim.f(args, env);
+  case T_PRIM: return f->prim.f(args);
   case T_FN: {
-    V *r = eval_body(f->fn.body, enter(f, args, env));
-    while (r->t == T_RECUR) r = eval_body(f->fn.body, enter(f, r->c.a, env));
+    V *r = eval_body(f->fn.body, enter(f, args));
+    while (r->t == T_RECUR) r = eval_body(f->fn.body, enter(f, r->c.a));
     return r;
   }
   /* collections are callable: ([1 2 3] 0), ({:a 1} :a), (#{1} 1) */

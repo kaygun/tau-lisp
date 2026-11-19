@@ -1,5 +1,5 @@
-; Named closures: functions capture nothing; the closure a call runs in is
-; chosen at the call site with with-closure.
+; Named closures: a name a function leaves free is taken from the closure
+; chosen at the call site with with-closure (and otherwise from the globals).
 
 (defun price (amount) (/ (* amount (+ 100 tax-rate)) 100))   ; tax-rate (%) is free
 (defun describe (amount) (str region ": " (price amount)))
@@ -18,9 +18,12 @@
 (println (with-closure germany-reduced (describe 100)))
 (println (closure->map germany) (closure->map germany-reduced))
 
-; a plain call sees the caller's bindings instead
-(defun quote-for (amount) (let ((region "US") (tax-rate 0)) (describe amount)))
-(println (quote-for 100))
+; scope is lexical: a caller's local variables are not seen by the functions
+; it calls, but a function keeps the variables of the place it was made, and
+; those win over the closure
+(defun pricer (rate) (lambda (amount) (/ (* amount (+ 100 rate)) 100)))
+(def us-price (pricer 0))
+(println (us-price 100) (with-closure germany (us-price 100)))
 
 ; a missing binding is an error, not a silent global lookup
 (closure incomplete ((region "XX")))

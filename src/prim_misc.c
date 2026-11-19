@@ -16,44 +16,46 @@ PRIM(p_println) { puts(join(a, 0, " ")); return NIL; } /* strings print raw */
 PRIM(p_str) { return str(join(a, 0, "")); }
 PRIM(p_error) { die("%s", join(a, 0, "")); }
 
-/* (apply f arg ... coll) : f runs in the caller's environment */
+/* (apply f arg ... coll) */
 PRIM(p_apply) {
   V *f = arg(&a, "apply"), *h = NIL, **t = &h;
   for (; iscons(a) && iscons(cdr(a)); a = cdr(a)) t = push(t, car(a));
   *t = iscons(a) ? seq(car(a)) : NIL;
-  return apply(f, h, env);
+  return apply(f, h);
 }
 
 /* ---------- errors ----------
  * (%try body handler): call (body); if it raises an error, call (handler err)
  * instead. The core library's try macro is built on this and unwind-protect. */
 PRIM(p_try) {
-  V *body = arg(&a, "%try"), *handler = arg(&a, "%try");
+  V *body = arg(&a, "%try"), *handler = arg(&a, "%try"), *clo = cur_clo;
   jmp_buf jb, *saved = errjmp;
   errjmp = &jb;
   if (setjmp(jb)) {
     errjmp = saved;
-    return apply(handler, cons(errval, NIL), env);
+    cur_clo = clo;
+    return apply(handler, cons(errval, NIL));
   }
-  V *r = apply(body, NIL, env);
+  V *r = apply(body, NIL);
   errjmp = saved;
   return r;
 }
 /* (unwind-protect body cleanup): call (body), then (cleanup) whether body
  * returns or raises an error; an error is raised again after cleanup. */
 PRIM(p_unwind_protect) {
-  V *body = arg(&a, "unwind-protect"), *cleanup = arg(&a, "unwind-protect");
+  V *body = arg(&a, "unwind-protect"), *cleanup = arg(&a, "unwind-protect"), *clo = cur_clo;
   jmp_buf jb, *saved = errjmp;
   errjmp = &jb;
   if (setjmp(jb)) {
     V *err = errval;
     errjmp = saved;
-    apply(cleanup, NIL, env);
+    cur_clo = clo;
+    apply(cleanup, NIL);
     raise_value(err);
   }
-  V *r = apply(body, NIL, env);
+  V *r = apply(body, NIL);
   errjmp = saved;
-  apply(cleanup, NIL, env);
+  apply(cleanup, NIL);
   return r;
 }
 PRIM(p_throw) { raise_value(arg(&a, "throw")); }

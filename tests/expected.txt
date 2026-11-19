@@ -10,7 +10,7 @@
 4
 :zero :negative :pair 12 :greeting :other
 200
-6
+200
 6 21
 #<closure tenx {factor 10 offset 1}> {factor 7 offset 1}
 14
@@ -74,6 +74,9 @@ t nil 3 2 0 :x 2 nil
 ("a" "b" "c") ("a" "b" "" "c") "hi" "hi" "mix" "MIX"
 "a+b+c" "1, two, :three" 3 t "llo" ("a" "b") 2.5 nil
 "substring: range 2..9 is outside 0..3"
+3 [11 12]
+105 [101 102]
+"inside" "unbound symbol: kx"
 :user-reverse (1 2) ("alpha" "beta")
 ["io test error" #<stream build/io-test.txt closed>]
 error: unbound symbol: y

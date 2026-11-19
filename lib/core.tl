@@ -1,13 +1,8 @@
 ; tau-lisp core library, compiled into the interpreter and loaded at startup.
 ;
-; Calls run in the caller's environment, so a function passed to a library
-; function can see that function's local variables. Two rules keep that safe:
-;   1. Every local name in this file starts with `%`; user code should not use
-;      `%` names. (The `%1 %2 ...` parameters of hole functions are the same.)
-;   2. Library functions call their callbacks directly, or through the C
-;      primitives map, filter, foldl and apply, which add no bindings. They
-;      never hand a lambda that uses their own locals to another library
-;      function, whose `%` locals could shadow them.
+; Names starting with `%` are internal to the library and the interpreter
+; (including the `%1 %2 ...` parameters of hole functions); user code should
+; not define them.
 
 ; ---------- definitions ----------
 (def defmacro (macro defmacro (name params & body)

@@ -5,8 +5,8 @@ A small, immutable-by-default Lisp-1 written in C11. It was inspired by
 
 - pattern matching in `let`, `loop`, function parameters, and `match`
 - literals for vectors `[...]`, sets `#{...}`, and hash maps `{...}`
-- **named closures**: functions capture nothing, and you choose the
-  environment a call runs in with `with-closure`
+- lexical scope plus **named closures**: names a function leaves free are
+  supplied at the call site with `with-closure`
 - tail-call elimination and Clojure-style `loop` / `recur`
 - **holes** for partial application, `(map (+ 10 _) xs)`, and a hole-based
   threading macro `->`
@@ -49,7 +49,7 @@ Each program in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
 |---|---|
 | `fizzbuzz.tl` | `cond`, `match` on vectors, `loop`/`recur`, `map` |
 | `symbolic.tl` | symbolic differentiation with quoted patterns, guards, and quasiquote |
-| `closures.tl` | named closures, `extend-closure`, caller's scope; ends with a deliberate unbound-symbol error |
+| `closures.tl` | named closures, `extend-closure`, lexical bindings winning over a closure; ends with a deliberate unbound-symbol error |
 | `sets.tl` | prime sieve, set algebra, a word-frequency map |
 | `queens.tl` | N-queens by backtracking over vectors |
 | `macros.tl` | holes, `->` threading, a macro that generates map literals |
@@ -140,9 +140,8 @@ A call with `_` in argument positions is a function of the missing arguments:
 ```
 
 - `f` and the other arguments are **evaluated when the hole form is**, and
-  their values are captured. So holes give real partial application, even
-  though functions capture nothing: `(defun scale (xs k) (map (* k _) xs))`
-  works wherever its result is used.
+  their values are captured: `(map (* k _) xs)` multiplies by the value `k` had
+  when the hole function was made.
 - A hole belongs to the call it appears in directly. In `(f (g _))`, the hole
   makes `(g _)` a function, and that function is what `f` receives.
 - Each `_` is a separate parameter, so `(* _ _)` takes two arguments. When an
@@ -226,35 +225,53 @@ to the next clause. A `:when` guard runs with the clause's bindings in scope:
 
 Set patterns are not supported.
 
-## Named closures and scope
+## Scope and named closures
 
-**Functions capture nothing when they are created.** Where a function finds its
-free variables depends on how it is called:
+**Scope is lexical.** A function sees its parameters and the variables in
+scope where it was written (or created, for a `lambda`), as in Scheme or
+Clojure. The local variables of whoever *calls* a function are not visible to
+it, and a returned lambda keeps the variables it was created with:
 
-- **A plain call** runs the function in the *caller's* environment, extended
-  with its parameters. In other words, scope is dynamic.
-- **`(with-closure C (f args))`** evaluates the call in closure `C` only. The
-  caller's local variables are not visible. If `f` needs a symbol that `C` does
-  not bind, the call raises `unbound symbol`.
+```lisp
+(defun adder (n) (lambda (x) (+ x n)))
+((adder 1) 2)                       ; 3
+(map (adder 10) [1 2])              ; [11 12]
+```
 
-In both cases, symbols that are not bound locally fall back to top-level `def`
-definitions, so `+`, `map`, and your own `defun`s are always visible.
+**Named closures supply the free names.** A name that a function leaves free
+(not bound lexically) is looked up in the *current closure*, set at the call
+site with `with-closure`, and then among the top-level definitions:
 
 ```lisp
 (defun scaled (v) (* v factor))     ; factor is free
 
 (def factor 100)
 (scaled 2)                          ; 200  (top-level factor)
-(let ((factor 3)) (scaled 2))       ; 6    (caller's binding)
+(let ((factor 3)) (scaled 2))       ; 200  (the caller's local is not seen)
 
 (closure tripler ((factor 3)))
 (closure tenx ((factor 10) (offset 1)))
 (with-closure tripler (scaled 2))                ; 6
-(with-closure tenx (+ offset (scaled 2)))        ; 21
+(with-closure tenx (+ offset (scaled 2)))        ; 21: the body's free names too
+(with-closure tenx (map scaled [1 2]))           ; [10 20]: also through map
 
 (defun needs-y () (+ y 1))
 (with-closure tripler (needs-y))    ; error: unbound symbol: y
 ```
+
+So the lookup order for a name is: **lexical bindings, then the current
+closure, then the top-level definitions.** A function's own lexical bindings
+win over the closure:
+
+```lisp
+(defun pricer (rate) (lambda (amount) (* amount (+ 1 rate))))
+(def us-price (pricer 0))
+(with-closure (closure ((rate 5))) (us-price 100))   ; 100: rate is lexical
+```
+
+The current closure applies for the dynamic extent of the `with-closure`
+body, including every function called from it; when the body finishes, or an
+error leaves it, the previous closure is restored.
 
 Closures are values:
 
@@ -268,17 +285,6 @@ Closures are values:
 ```lisp
 (with-closure (extend-closure tenx {:factor 7}) (scaled 2))   ; 14
 ```
-
-**Consequence:** because a function does not capture its defining environment,
-a lambda returned from a function does not remember that function's locals:
-
-```lisp
-(defun adder (n) (lambda (x) (+ x n)))
-((adder 1) 2)        ; error: unbound symbol: n
-```
-
-To use such a function, give it the bindings it needs through a closure:
-`(with-closure (closure ((n 1))) ((adder 0) 2))`.
 
 ## Tail calls and `loop` / `recur`
 
@@ -389,14 +395,6 @@ entries: `filter` on a map returns a map, and `map` on a map returns a list.
 (foldr cons nil [1 2 3])                       ; (1 2 3)
 ```
 
-Functions passed to these run in the caller's environment, like any plain
-call, so they can see the caller's locals:
-
-```lisp
-(defun scale-all (xs k) (map (lambda (x) (* x k)) xs))
-(scale-all [1 2 3] 10)                    ; [10 20 30]
-(with-closure tenx (map scaled [1 2]))    ; [10 20]
-```
 
 ## Modules
 
@@ -557,10 +555,9 @@ C. `import` and `try` are in the library too, over small C primitives
 modules `io` and `string` are written the same way, in `lib/io.tl` and
 `lib/string.tl`.
 
-**Reserved names.** Since a function passed to a library function sees that
-function's local variables, all library locals start with `%`. Don't use `%`
-names in your own code. Library functions also pass callbacks only to C
-primitives, which add no bindings, so library locals never hide each other.
+**Reserved names.** Names starting with `%` (such as `%load-module`) are
+internal to the library and the interpreter; don't define `%` names in your
+own code.
 
 ## Output, strings, errors, files
 
@@ -609,11 +606,11 @@ stops with exit status 1.
 ## Implementation notes
 
 - **Values** are tagged structs managed by the Boehm GC.
-- **Environments** are association lists of `(symbol . value)` pairs. Global
-  definitions are stored on the symbols themselves.
-- **Bindings in loops:** because calls keep the caller's environment, the
-  evaluator drops older bindings that a new binding hides, so long loops do not
-  pile up bindings. This only saves time and memory; it never changes results.
+- **Environments** are association lists of `(symbol . value)` pairs. A
+  function value holds the environment it was created in; a call binds the
+  parameters on top of it. The current closure is a separate list, consulted
+  after the lexical environment, and global definitions are stored on the
+  symbols themselves.
 - **Vectors** are arrays whose buffer is shared between versions. Each value
   records its own length, and the buffer records how much of it is filled. If a
   value ends exactly where the filled part ends, adding an element writes into

@@ -71,9 +71,6 @@ PRIM(p_conj) {
 }
 
 /* ---------- higher-order ----------
- * Being C, these add no bindings: a callback sees exactly the environment of
- * whoever called them. lib/core.tl builds foldr, reverse, ... on them, so its
- * callbacks can safely use the library function's own locals.
  * map and filter keep the shape of their (first) collection: a list stays a
  * list, a vector a vector, a set a set. A map is traversed as [k v] entries;
  * filter on a map returns a map, map on a map returns a list. */
@@ -89,19 +86,19 @@ PRIM(p_map) { /* (map f coll ...) : stops at the shortest */
       at = push(at, car(car(s)));
       car(s) = cdr(car(s)); /* seqs is a private scratch list */
     }
-    t = push(t, apply(f, args, env));
+    t = push(t, apply(f, args));
   }
 }
 PRIM(p_filter) { /* (filter pred coll) */
   V *f = arg(&a, "filter"), *c = arg(&a, "filter"), *head = NIL, **t = &head;
   for (V *l = seq(c); iscons(l); l = cdr(l))
-    if (apply(f, cons(car(l), NIL), env) != NIL) t = push(t, car(l));
+    if (apply(f, cons(car(l), NIL)) != NIL) t = push(t, car(l));
   return from_list(c->t, head);
 }
 /* (foldl f acc coll) = (f (f (f acc x1) x2) x3) */
 PRIM(p_foldl) {
   V *f = arg(&a, "foldl"), *acc = arg(&a, "foldl");
-  for (V *l = seq(arg(&a, "foldl")); iscons(l); l = cdr(l)) acc = apply(f, list2(acc, car(l)), env);
+  for (V *l = seq(arg(&a, "foldl")); iscons(l); l = cdr(l)) acc = apply(f, list2(acc, car(l)));
   return acc;
 }
 

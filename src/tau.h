@@ -36,9 +36,8 @@
 #include <stdio.h>
 
 typedef struct V V;
-/* Primitives receive evaluated args and the caller's environment, so that
- * functions they call back (map, filter, apply, ...) run in that env. */
-typedef V *(*Prim)(V *args, V *env);
+/* Primitives receive their evaluated arguments as a list. */
+typedef V *(*Prim)(V *args);
 
 enum { T_NIL, T_TRUE, T_INT, T_FLT, T_SYM, T_STR, T_CONS, T_VEC, T_SET, T_MAP,
        T_FN, T_PRIM, T_CLO, T_MAC, T_RECUR, T_NODE, T_STREAM };
@@ -63,7 +62,7 @@ struct V {
      * process, whose exit status close stores; err holds its separately
      * captured stderr. */
     struct { FILE *f, *err; const char *name; int pid; short status, binary; } io;
-    struct { V *name, *params, *body; } fn;
+    struct { V *name, *params, *body, *env; } fn; /* env: where it was created */
     struct { const char *name; Prim f; } prim;
     struct { V *name, *env; } clo; /* env: alist of (sym . val) */
   };
@@ -137,12 +136,13 @@ extern V *eof_marker;
 V *read1(Rd *r);
 
 /* eval.c */
+extern V *cur_clo;                 /* the current closure's bindings (with-closure) */
 V *eval(V *x, V *env);
-V *apply(V *f, V *args, V *env);
+V *apply(V *f, V *args);
 V *bind(V *s, V *val, V *env);
 
-/* primitives: PRIM(p_foo) { ... } defines one, with args a and caller env */
-#define PRIM(name) static V *name(__attribute__((unused)) V *a, __attribute__((unused)) V *env)
+/* primitives: PRIM(p_foo) { ... } defines one, with its argument list a */
+#define PRIM(name) static V *name(__attribute__((unused)) V *a)
 static inline V *arg(V **a, const char *who) {
   if (!iscons(*a)) die("%s: too few arguments", who);
   V *x = car(*a);

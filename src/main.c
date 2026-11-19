@@ -19,6 +19,7 @@ static int run(FILE *f, int interactive) {
     errjmp = &jb;
     if (setjmp(jb)) {
       report(errval);
+      cur_clo = NIL;
       ok = 0;
       if (!interactive) { errjmp = saved; return 0; }
       int c;
