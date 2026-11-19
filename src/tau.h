@@ -41,6 +41,7 @@ enum { T_NIL, T_TRUE, T_INT, T_FLT, T_SYM, T_STR, T_CONS, T_VEC, T_SET, T_MAP,
 
 struct V {
   int t;
+  int lit; /* reader-made collection literal whose elements are all constants */
   union {
     long i;
     double d;
@@ -74,10 +75,8 @@ static inline V *boolv(int b) { return b ? TRUE : NIL; }
 enum { F_NONE, F_QUOTE, F_QQ, F_IF, F_COND, F_AND, F_OR, F_DO, F_LET, F_LAMBDA,
        F_MACRO, F_DEF, F_CLOSURE, F_WITH, F_RECUR, F_LOOP, F_MATCH };
 
-/* special-form and reader symbols */
-extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_if, *S_cond, *S_let, *S_fn,
-    *S_define, *S_macro, *S_loop, *S_recur, *S_do, *S_match, *S_and, *S_or,
-    *S_closure, *S_with, *S_amp, *S_under, *S_when, *S_else;
+/* symbols the reader, printer and evaluator compare against */
+extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_else;
 
 /* value.c */
 extern jmp_buf *errjmp;
@@ -98,6 +97,9 @@ V *vcopy(V *c, int n);
 V *vec_push(V *v, V *x);
 V *seq(V *c);
 V *coll_get(V *c, V *k, V *dflt); /* (get c k dflt); also used to call collections */
+V *coll_conj(V *c, V *x);              /* list: prepend; vector: append; set/map: add */
+V *from_list(int t, V *list);     /* collection of type t from a list (else the list) */
+V *map_from_flat(V *kvs);         /* map from a list k1 v1 k2 v2 ... */
 const char *tname(V *x);
 void defprim(const char *name, Prim f);
 
@@ -105,9 +107,8 @@ void defprim(const char *name, Prim f);
 uint64_t hash(V *x);
 V *hm_find(V *c, V *k); /* entry (key . value), or NULL */
 V *set_add(V *s, V *x);
-V *set_del(V *s, V *x);
 V *map_put(V *m, V *k, V *val);
-V *map_del(V *m, V *k);
+V *map_del(V *m, V *k); /* also removes set elements */
 V **entries(V *c); /* vector: elems; set: elems; map: k0 v0 k1 v1 ...; count is vec.n */
 
 /* print.c */

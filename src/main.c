@@ -1,4 +1,4 @@
-/* Driver: REPL, file runner, load, and the Lisp-level prelude. */
+/* Driver: REPL, file runner, load, and the core library (lib/core.tl). */
 #include "tau.h"
 
 #include <unistd.h>
@@ -39,11 +39,10 @@ PRIM(p_load) {
   return TRUE;
 }
 
-static const char prelude[] =
-  "(def defmacro (macro defmacro (name params & body)"
-  "  `(def ,name (macro ,name ,params ,@body))))"
-  "(defmacro defun (name params & body)"
-  "  `(def ,name (lambda ,name ,params ,@body)))";
+/* lib/core.tl, turned into a C string literal by the Makefile */
+static const char core[] =
+#include "core.inc"
+    ;
 
 int main(int argc, char **argv) {
   GC_INIT();
@@ -55,7 +54,7 @@ int main(int argc, char **argv) {
   init_prim_misc();
   defprim("load", p_load);
 
-  FILE *pf = fmemopen((void *)prelude, sizeof prelude - 1, "r");
+  FILE *pf = fmemopen((void *)core, sizeof core - 1, "r");
   if (!run(pf, 0)) return 1;
   fclose(pf);
 

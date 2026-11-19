@@ -71,25 +71,19 @@ V *intern(const char *name) {
   return s;
 }
 
-V *S_quote, *S_qq, *S_unq, *S_unqs, *S_if, *S_cond, *S_let, *S_fn, *S_define,
-    *S_macro, *S_loop, *S_recur, *S_do, *S_match, *S_and, *S_or, *S_closure,
-    *S_with, *S_amp, *S_under, *S_when, *S_else;
+V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_else;
 
 void init_symbols(void) {
   S_quote = intern("quote"); S_qq = intern("quasiquote"); S_unq = intern("unquote");
-  S_unqs = intern("unquote-splicing"); S_if = intern("if"); S_cond = intern("cond");
-  S_let = intern("let"); S_fn = intern("lambda"); S_define = intern("def");
-  S_macro = intern("macro"); S_loop = intern("loop"); S_recur = intern("recur");
-  S_do = intern("do"); S_match = intern("match"); S_and = intern("and"); S_or = intern("or");
-  S_closure = intern("closure"); S_with = intern("with-closure"); S_amp = intern("&");
-  S_under = intern("_"); S_when = intern(":when"); S_else = intern("else");
-  struct { V *s; int f; } forms[] = {
-    {S_quote, F_QUOTE}, {S_qq, F_QQ}, {S_if, F_IF}, {S_cond, F_COND}, {S_and, F_AND},
-    {S_or, F_OR}, {S_do, F_DO}, {S_let, F_LET}, {S_fn, F_LAMBDA}, {S_macro, F_MACRO},
-    {S_define, F_DEF}, {S_closure, F_CLOSURE}, {S_with, F_WITH}, {S_recur, F_RECUR},
-    {S_loop, F_LOOP}, {S_match, F_MATCH},
+  S_unqs = intern("unquote-splicing"); S_amp = intern("&"); S_under = intern("_");
+  S_when = intern(":when"); S_else = intern("else");
+  static const struct { const char *name; int form; } forms[] = {
+    {"quote", F_QUOTE}, {"quasiquote", F_QQ}, {"if", F_IF}, {"cond", F_COND},
+    {"and", F_AND}, {"or", F_OR}, {"do", F_DO}, {"let", F_LET}, {"lambda", F_LAMBDA},
+    {"macro", F_MACRO}, {"def", F_DEF}, {"closure", F_CLOSURE}, {"with-closure", F_WITH},
+    {"recur", F_RECUR}, {"loop", F_LOOP}, {"match", F_MATCH},
   };
-  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) forms[i].s->sym.form = forms[i].f;
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) intern(forms[i].name)->sym.form = forms[i].form;
   for (int i = 0; i < SMALL_MIN + SMALL_MAX; i++) {
     small_ints[i].t = T_INT;
     small_ints[i].i = i - SMALL_MIN;
@@ -171,6 +165,32 @@ V *coll_get(V *c, V *k, V *dflt) {
     return dflt;
   }
   die("get: %s is not a collection", tname(c));
+}
+
+V *coll_conj(V *c, V *x) {
+  switch (c->t) {
+  case T_NIL: case T_CONS: return cons(x, c);
+  case T_VEC: return vec_push(c, x);
+  case T_SET: return set_add(c, x);
+  case T_MAP:
+    if (x->t != T_VEC || x->vec.n != 2) die("conj: map entries must be [k v]");
+    return map_put(c, x->vec.e[0], x->vec.e[1]);
+  }
+  die("conj: %s is not a collection", tname(c));
+}
+V *from_list(int t, V *list) {
+  if (t != T_VEC && t != T_SET && t != T_MAP) return list;
+  V *r = coll(t, 0);
+  for (; iscons(list); list = cdr(list)) r = coll_conj(r, car(list));
+  return r;
+}
+V *map_from_flat(V *kvs) {
+  V *m = coll(T_MAP, 0);
+  for (; iscons(kvs); kvs = cdr(cdr(kvs))) {
+    if (!iscons(cdr(kvs))) die("a map needs an even number of keys and values");
+    m = map_put(m, car(kvs), car(cdr(kvs)));
+  }
+  return m;
 }
 
 void defprim(const char *name, Prim f) {

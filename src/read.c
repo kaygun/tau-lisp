@@ -81,33 +81,31 @@ static V *atom(const char *buf) {
   return intern(buf);
 }
 
+/* Mark a collection literal whose elements are all constants (numbers,
+ * strings, keywords, nil, t, or such literals): evaluating it returns it. */
+static int constant(V *x) {
+  return x->t == T_INT || x->t == T_FLT || x->t == T_STR || x->t == T_NIL ||
+         x->t == T_TRUE || iskw(x) || x->lit;
+}
+static V *literal(V *c) {
+  V **e = entries(c);
+  int n = c->t == T_MAP ? 2 * c->vec.n : c->vec.n;
+  c->lit = 1;
+  for (int i = 0; i < n && c->lit; i++) c->lit = constant(e[i]);
+  return c;
+}
+
 V *read1(Rd *r) {
   int c = skipws(r);
   if (c == EOF) return eof_marker;
   getc(r->f);
   switch (c) {
   case '(': return readseq(r, ')', 1);
-  case '[': {
-    V *l = readseq(r, ']', 0), *v = coll(T_VEC, 0);
-    for (; l != NIL; l = cdr(l)) v = vec_push(v, car(l));
-    return v;
-  }
-  case '{': {
-    V *l = readseq(r, '}', 0), *m = coll(T_MAP, 0);
-    for (; l != NIL; l = cdr(cdr(l))) {
-      if (cdr(l) == NIL) die("map literal needs an even number of forms");
-      m = map_put(m, car(l), car(cdr(l)));
-    }
-    return m;
-  }
+  case '[': return literal(from_list(T_VEC, readseq(r, ']', 0)));
+  case '{': return literal(map_from_flat(readseq(r, '}', 0)));
   case '#':
-    if (peekc(r) == '{') {
-      getc(r->f);
-      V *l = readseq(r, '}', 0), *s = coll(T_SET, 0);
-      for (; l != NIL; l = cdr(l)) s = set_add(s, car(l));
-      return s;
-    }
-    die("unknown dispatch '#%c'", peekc(r));
+    if (getc(r->f) == '{') return literal(from_list(T_SET, readseq(r, '}', 0)));
+    die("unknown dispatch after '#' on line %d", r->line);
   case ')': case ']': case '}': die("unexpected '%c' on line %d", c, r->line);
   case '\'': return list2(S_quote, read1(r));
   case '`': return list2(S_qq, read1(r));

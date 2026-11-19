@@ -161,7 +161,6 @@ V *map_del(V *m, V *k) {
   V *root = del(m->vec.root, 0, hash(k), k, &removed);
   return removed ? with_root(m, root, m->vec.n - 1) : m;
 }
-V *set_del(V *s, V *x) { return map_del(s, x); }
 
 /* ---------- iteration ---------- */
 static void walk(V *n, int d, V **out, int *j, int pairs) {

@@ -1,24 +1,27 @@
-; Macros: syntax built from quasiquote, including vector and map templates.
+; Macros and holes. The core library already provides `when`, `unless`, and
+; the hole-based threading macro `->`; this file shows them and defines more.
 
-(defmacro unless (c & body) `(if ,c nil (do ,@body)))
-(defmacro when (c & body) `(if ,c (do ,@body) nil))
+; holes: (f a _) is a function of the missing argument, with f and a captured now
+(def k 10)
+(println (map (+ k _) [1 2 3]) (filter (< 2 _) '(1 2 3 4)) ((- _ _) 10 3))
 
-; (-> x (f a) (g b)) threads x through as the first argument
-(defmacro -> (x & forms)
-  (foldl (lambda (acc f)
-           (match f
-             ((head & args) `(,head ,acc ,@args))
-             (sym `(,sym ,acc))))
-         x forms))
+; -> threads a value through forms; each hole receives the previous value
+(println (-> 5 (+ 1 _) (* 2 _) (- 100 _)))
+; each hole is a separate parameter, so (* _ _) takes two arguments; and a hole
+; belongs to the call it appears in, so (= 0 (mod _ 2)) would compare 0 with a
+; function. Use a lambda when an argument is used twice or in a nested call.
+(println (-> (range 10) (filter (lambda (n) (= 0 (mod n 2))) _) (map (lambda (n) (* n n)) _) (foldl + 0 _)))
 
-; (record name field ...) defines a constructor returning a map from
-; field names to values; the template map gets 'field keys and field values
+; a macro of our own: (record name field ...) defines a constructor returning a
+; map from field names to values; the template map gets 'field keys
 (defmacro record (name & fields)
   `(defun ,name ,fields
      ,(foldl (lambda (m f) (assoc m (list 'quote f) f)) {} fields)))
 
-(println (unless nil :ran) (when nil :ran))
-(println (-> 5 (+ 1) (* 2) (- 3)))
 (record point x y)
 (println (point 3 4))
-(println (-> (point 3 4) (assoc 'z 5) (dissoc 'x)))
+(println (-> (point 3 4) (assoc _ 'z 5) (dissoc _ 'x)))
+
+; (swap-args f) is a macro that builds a call with the last two arguments swapped
+(defmacro swap-args (call) (let (((f & args) call)) `(,f ,@(reverse args))))
+(println (swap-args (- 1 10)) (when nil :ran) (unless nil :ran))

@@ -7,7 +7,12 @@ tau: $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
 build/%.o: src/%.c src/tau.h | build
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -Ibuild -c -o $@ $<
+
+# lib/core.tl is compiled in as a string literal
+build/main.o: build/core.inc
+build/core.inc: lib/core.tl | build
+	sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/' $< > $@
 
 build:
 	mkdir -p build

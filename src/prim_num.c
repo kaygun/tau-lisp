@@ -89,10 +89,6 @@ PRIM(p_floor) { return to_int(a, floor, "floor"); }
 PRIM(p_ceil) { return to_int(a, ceil, "ceil"); }
 PRIM(p_round) { return to_int(a, round, "round"); }
 PRIM(p_float) { return flt(dbl(narg(&a, "float"))); }
-PRIM(p_abs) {
-  V *x = narg(&a, "abs");
-  return x->t == T_INT ? num(x->i < 0 ? -x->i : x->i) : flt(fabs(x->d));
-}
 
 /* float math */
 #define MATH1(name, fn) PRIM(name) { return flt(fn(dbl(narg(&a, #fn)))); }
@@ -117,7 +113,7 @@ void init_prim_num(void) {
   defprim("<", p_lt); defprim(">", p_gt); defprim("<=", p_le); defprim(">=", p_ge);
   defprim("==", p_numeq);
   defprim("float", p_float); defprim("int", p_int); defprim("floor", p_floor);
-  defprim("ceil", p_ceil); defprim("round", p_round); defprim("abs", p_abs);
+  defprim("ceil", p_ceil); defprim("round", p_round);
   defprim("sqrt", p_sqrt); defprim("exp", p_exp); defprim("log", p_log);
   defprim("sin", p_sin); defprim("cos", p_cos); defprim("tan", p_tan);
   defprim("atan", p_atan); defprim("pow", p_pow);

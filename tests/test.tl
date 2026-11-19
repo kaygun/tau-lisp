@@ -119,6 +119,19 @@
 (print (get keyed [1 2]) (get keyed '(1 2)) (get keyed #{2 1}) (get keyed {:a 1}) (get keyed "s") (get keyed 1.5))
 (print (get {0.0 :zero} -0.0) (contains? #{1} 1.0) (count (conj #{} 1 1.0)))
 (print (count (foldl (lambda (s i) (conj s (str "k" i))) #{} (range 3000))))
+; --- constant literals are shared; anything evaluated is rebuilt
+(def lx 5)
+(print [1 2] [1 lx] [1 [lx]] {:a 1} {:a lx} #{:k "s" 1.5} #{'a} [nil t] `[1 ,lx] `{:k ,lx})
+(def lv [1 2])
+(print (conj lv 3) (conj lv 4) lv (assoc lv 0 9) lv)
+; --- core library: holes, threading, library functions
+(def hk 10)
+(print (map (+ hk _) [1 2 3]) (filter (< 2 _) '(1 2 3 4)) ((- _ _) 10 3) ((assoc {} _ _) :a 1))
+(print (-> 5 (+ 1 _) (* 2 _) (- 100 _)) (-> 3 (* _ _) inc) (-> [1 2 3] (map (* 10 _) _) (foldl + 0 _)))
+(defun scale (xs hk) (map (* hk _) xs))
+(print (scale [1 2] 7) (let ((hk 3)) (map (+ hk _) [1])))
+(print (keys {:a 1}) (vals {:a 1}) (reverse [1 2 3]) (foldr cons nil [1 2]) (into #{} [1 1 2]) (hash-map :a 1 :b 2))
+(print (not nil) (atom? '(1)) (abs -3) (inc 1) (dec 1) (identity :x) (when t 1 2) (unless t 1))
 (defun needs-y () (+ y 1))
 (with-closure tripler (needs-y))       ; y missing from the closure -> error
 (print "not reached")

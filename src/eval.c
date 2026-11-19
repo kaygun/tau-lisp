@@ -134,12 +134,8 @@ static V *qqlist(V *x, V *env) { /* returns a list, honoring ,@ */
 static V *qq(V *x, V *env) {
   switch (x->t) {
   case T_CONS: return qqlist(x, env);
-  case T_VEC: {
-    V *v = coll(T_VEC, 0);
-    for (V *l = qqlist(seq(x), env); iscons(l); l = cdr(l)) v = vec_push(v, car(l));
-    return v;
-  }
-  case T_SET: case T_MAP: return rebuild(x, qq, env);
+  case T_VEC: return x->lit ? x : from_list(T_VEC, qqlist(seq(x), env));
+  case T_SET: case T_MAP: return x->lit ? x : rebuild(x, qq, env);
   default: return x;
   }
 }
@@ -210,6 +206,27 @@ static V *eval_loop(V *a, V *env) {
   }
 }
 
+/* A call with holes, (f a _ b _), evaluates f and the other arguments now and
+ * returns (lambda (%1 %2) ('f 'a %1 'b %2)): partial application that
+ * captures values, since functions do not capture variables. */
+static int has_hole(V *a) {
+  for (; iscons(a); a = cdr(a)) if (car(a) == S_under) return 1;
+  return 0;
+}
+static V *hole_fn(V *f, V *a, V *env) {
+  V *params = NIL, **pt = &params, *call = cons(list2(S_quote, f), NIL), **ct = &cdr(call);
+  int n = 0;
+  for (; iscons(a); a = cdr(a)) {
+    if (car(a) != S_under) { ct = push(ct, list2(S_quote, eval(car(a), env))); continue; }
+    char name[16];
+    snprintf(name, sizeof name, "%%%d", ++n);
+    V *p = intern(name);
+    pt = push(pt, p);
+    ct = push(ct, p);
+  }
+  return mkfn(T_FN, NIL, params, cons(call, NIL));
+}
+
 /* Evaluate all but the last form of body, then continue with the last one in
  * tail position. Used by every form whose body is an implicit `do`. */
 #define TAIL_BODY(body)                                        \
@@ -230,11 +247,12 @@ tail:
   switch (x->t) {
   case T_SYM: return iskw(x) ? x : lookup(x, env);
   case T_VEC: {
+    if (x->lit) return x; /* constant literal: immutable, so share it */
     V *v = coll(T_VEC, x->vec.n);
     for (int i = 0; i < x->vec.n; i++) v->vec.e[i] = eval(x->vec.e[i], env);
     return v;
   }
-  case T_SET: case T_MAP: return rebuild(x, eval, env);
+  case T_SET: case T_MAP: return x->lit ? x : rebuild(x, eval, env);
   case T_CONS: break;
   default: return x;
   }
@@ -251,7 +269,7 @@ tail:
       if (car(car(a)) == S_else || eval(car(car(a)), env) != NIL) TAIL_BODY(cdr(car(a)));
     return NIL;
   case F_AND: case F_OR: {
-    int is_and = op == S_and;
+    int is_and = op->sym.form == F_AND;
     V *r = is_and ? TRUE : NIL;
     for (; iscons(a); a = cdr(a)) {
       if (cdr(a) == NIL) { x = car(a); goto tail; }
@@ -267,7 +285,7 @@ tail:
   case F_LAMBDA: case F_MACRO: { /* (lambda [name] params body...) */
     V *name = NIL;
     if (car(a)->t == T_SYM) { name = car(a); a = cdr(a); }
-    return mkfn(op == S_fn ? T_FN : T_MAC, name, car(a), cdr(a));
+    return mkfn(op->sym.form == F_LAMBDA ? T_FN : T_MAC, name, car(a), cdr(a));
   }
   case F_DEF: { /* (def name expr) : top-level definition */
     V *t = car(a);
@@ -326,6 +344,7 @@ tail:
     x = eval_body(f->fn.body, menv);
     goto tail;
   }
+  if (has_hole(a)) return hole_fn(f, a, env);
   V *args = evlis(a, env);
   if (f->t == T_FN) {
     self = f;

@@ -7,8 +7,6 @@ PRIM(p_eq) {
   while (iscons(a)) if (!equal(x, arg(&a, "="))) return NIL;
   return TRUE;
 }
-PRIM(p_not) { return boolv(arg(&a, "not") == NIL); }
-PRIM(p_atom) { return boolv(!iscons(arg(&a, "atom?"))); }
 PRIM(p_type) {
   char b[64];
   snprintf(b, sizeof b, ":%s", tname(arg(&a, "type")));
@@ -53,7 +51,7 @@ PRIM(p_closure_map) { /* (closure->map C) : innermost binding of each name */
 }
 
 void init_prim_misc(void) {
-  defprim("=", p_eq); defprim("not", p_not); defprim("atom?", p_atom); defprim("type", p_type);
+  defprim("=", p_eq); defprim("type", p_type);
   defprim("print", p_print); defprim("println", p_println); defprim("str", p_str);
   defprim("error", p_error); defprim("apply", p_apply);
   defprim("extend-closure", p_closure_extend); defprim("closure->map", p_closure_map);

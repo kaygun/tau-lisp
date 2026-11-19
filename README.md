@@ -43,7 +43,7 @@ Each file in `examples/` runs on its own, e.g. `./tau examples/queens.tl`.
 | `closures.tl` | named closures, `extend-closure`, caller's scope; ends with a deliberate unbound-symbol error |
 | `sets.tl` | prime sieve, set algebra, a word-frequency map |
 | `queens.tl` | N-queens by backtracking over vectors |
-| `macros.tl` | `unless`/`when`, a threading macro, a macro that generates map literals |
+| `macros.tl` | holes, `->` threading, a macro that generates map literals |
 
 ## Syntax
 
@@ -114,6 +114,48 @@ evaluated in place. Macros are not hygienic.
 ```lisp
 (defmacro unless (c & body) `(if ,c nil (do ,@body)))
 ```
+
+## Holes
+
+A call with `_` in argument positions is a function of the missing arguments:
+`(f a _)` means "call `f` with `a` and the argument I'll get later".
+
+```lisp
+(map (+ 10 _) [1 2 3])          ; [11 12 13]
+(filter (< 2 _) '(1 2 3 4))     ; (3 4): elements greater than 2
+((- _ _) 10 3)                  ; 7: each hole is the next parameter
+((assoc {} _ _) :a 1)           ; {:a 1}
+```
+
+- `f` and the other arguments are **evaluated when the hole form is**, and
+  their values are captured. So holes give real partial application, even
+  though functions capture nothing: `(defun scale (xs k) (map (* k _) xs))`
+  works wherever its result is used.
+- A hole belongs to the call it appears in directly. In `(f (g _))`, the hole
+  makes `(g _)` a function, and that function is what `f` receives.
+- Each `_` is a separate parameter, so `(* _ _)` takes two arguments. When an
+  argument is needed twice, or inside a nested call, write a `lambda`.
+- In patterns (`let`, `match`, parameters), `_` still means "match anything";
+  holes apply only to function calls.
+
+## Threading with `->`
+
+`(-> x form ...)` passes a value through a sequence of forms. Each form's
+holes receive the previous value, so any argument position works. A bare
+function name `f` means `(f _)`.
+
+```lisp
+(-> 5 (+ 1 _) (* 2 _) (- 100 _))                 ; 88
+(-> 3 (* _ _) inc)                               ; 10: both holes get 3
+(-> [1 2 3] (map (* 10 _) _) (foldl + 0 _))      ; 60
+```
+
+- The value is computed once, even when a form uses it in several holes:
+  `->` expands to a sequential `let`.
+- Only holes directly in a form are filled. In `(map (* 10 _) _)`, the first
+  `_` belongs to `(* 10 _)`, which stays a function.
+- A form without a hole is an error, so a missing hole is never filled in
+  silently at a guessed position.
 
 ## Special forms
 
@@ -261,6 +303,7 @@ Arithmetic stays in integers until a float is involved.
 | `==` | numeric equality: `(== 1 1.0)` is `t` |
 | `float`, `int` | convert (`int` truncates toward zero) |
 | `floor ceil round abs` | the first three return ints |
+| `inc`, `dec` | add or subtract 1 |
 | `sqrt exp log sin cos tan atan` | return floats |
 | `pow` | exact for a non-negative integer exponent, otherwise a float |
 | `pi` | constant |
@@ -270,7 +313,7 @@ Arithmetic stays in integers until a float is involved.
 - `(= a b ...)` is structural equality. Sets and maps compare without regard to
   order. Ints and floats are never `=`: `(= 1 1.0)` is `nil`. Use `==` for
   numbers.
-- `(not x)`, `(atom? x)`
+- `(not x)`, `(atom? x)`, `(identity x)`
 - `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
   :vector :set :map :fn :closure :macro`.
 
@@ -290,6 +333,7 @@ Arithmetic stays in integers until a float is involved.
 | `keys`, `vals` | lists of a map's keys and values |
 | `(seq c)` | any collection as a list; a map gives `[k v]` entries |
 | `reverse` | reversed list |
+| `(into to from)` | `conj` every element of `from` onto `to`: `(into #{} [1 1 2])` gives `#{1 2}` |
 | `(range end)`, `(range start end [step])` | list of integers |
 
 ### `cons` versus `conj`
@@ -342,6 +386,20 @@ call, so they can see the caller's locals:
 (with-closure tenx (map scaled [1 2]))    ; [10 20]
 ```
 
+## The core library
+
+Part of the language is written in tau-lisp itself, in `lib/core.tl`. The
+Makefile compiles it into the interpreter as a string, and it is loaded at
+startup. It defines `defmacro`, `defun`, `when`, `unless`, `->`, `not`,
+`atom?`, `list`, `identity`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
+`vector`, `hash-set`, `hash-map`, `keys`, and `vals`. Functions that do a lot of
+work per call (`map`, `filter`, `foldl`, `range`, `apply`) stay in C.
+
+**Reserved names.** Since a function passed to a library function sees that
+function's local variables, all library locals start with `%`. Don't use `%`
+names in your own code. Library functions also pass callbacks only to C
+primitives, which add no bindings, so library locals never hide each other.
+
 ## Output, strings, errors, files
 
 | Function | Description |
@@ -376,10 +434,17 @@ stops with exit status 1.
   Lookup, `assoc`, `dissoc`, `conj`, and `disj` are effectively constant time,
   and map/set equality is linear. Hashes agree with `=`, so any value can be a
   key, including vectors, lists, sets, and maps.
+- **Constant literals** such as `[1 2]`, `{:a 1}`, or `#{:x :y}`, whose
+  elements are all numbers, strings, keywords, `nil`, `t`, or other constant
+  literals, are marked by the reader; evaluating one returns the literal itself
+  instead of building a new collection. This is safe because values are
+  immutable.
 - **Small integers** (-128 to 1023) are preallocated and shared. Special forms
   are dispatched on an id stored in their symbol, and symbols are interned in a
   hash table.
 - `make bench` runs `bench/bench.tl`, a set of micro-benchmarks.
+- **Core library:** the Makefile turns `lib/core.tl` into `build/core.inc`, a C
+  string literal that `main.c` includes and evaluates before anything else.
 - **Source layout** (`src/`):
 
   | File | Contents |
@@ -391,6 +456,7 @@ stops with exit status 1.
   | `read.c` | reader |
   | `eval.c` | environments, patterns, quasiquote, eval/apply, `loop`/`recur` |
   | `prim_num.c` | numbers |
-  | `prim_coll.c` | collections and higher-order functions |
+  | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl` |
   | `prim_misc.c` | equality, types, I/O, closures, `apply` |
-  | `main.c` | REPL, file runner, `load`, prelude (`defmacro`, `defun`) |
+  | `main.c` | REPL, file runner, `load`, loading the core library |
+  | `../lib/core.tl` | the core library, in tau-lisp |
