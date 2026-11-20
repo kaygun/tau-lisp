@@ -127,9 +127,11 @@
               (:symbol (cond ((contains? %names %x) (%qualify %prefix %x))
                              ((contains? %core-names %x) (%qualify 'core %x))
                              (else %x)))
-              (:list (if (= (car %x) 'quote)
-                         %x
-                         (cons (%rename (car %x) %names %prefix) (%rename (cdr %x) %names %prefix))))
+              (:list (cond ((= (car %x) 'quote) %x)
+                           ; import clauses name modules and imported names, not code
+                           ((= (car %x) 'import) (cons (%rename (car %x) %names %prefix) (cdr %x)))
+                           (else (cons (%rename (car %x) %names %prefix)
+                                       (%rename (cdr %x) %names %prefix)))))
               (:vector (map (%rename _ %names %prefix) %x))
               (:set (map (%rename _ %names %prefix) %x))
               (:map (into {} (map (lambda ([%k %v]) [(%rename %k %names %prefix)

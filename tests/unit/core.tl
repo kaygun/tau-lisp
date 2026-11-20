@@ -112,3 +112,8 @@
   (defun adder (n) (lambda (x) (+ x n)))
   (check (= ((adder 1) 2) 3))
   (check (= (map (adder 10) [1 2]) [11 12])))
+
+(deftest import-inside-a-module-function
+  ; module names that are also core names (seq) are not renamed to core/...
+  (import seq (sort :from seq))
+  (check (= [(seq/first [1 2]) (sort [2 1])] [1 [1 2]])))
