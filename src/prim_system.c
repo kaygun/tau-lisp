@@ -13,28 +13,27 @@ PRIM(p_random) {
   (void)a;
   return flt((double)random() / 2147483648.0);
 }
-static long random_below(long n) {
-  if (n <= 0 || n > 2147483647L) die("random: bound must be from 1 to 2147483647");
+static long random_below(long n, const char *who) {
+  if (n <= 0 || n > 2147483647L) die("%s: bound must be from 1 to 2147483647", who);
   /* Rejection avoids modulo bias over random()'s 31-bit range. */
   long limit = 2147483648L - (2147483648L % n), r;
   do r = random(); while (r >= limit);
   return r % n;
 }
 PRIM(p_random_int) {
-  long n = iarg(&a, "%random-int");
-  return num(random_below(n));
+  return num(random_below(iarg(&a, "random-int"), "random-int"));
 }
 PRIM(p_random_shuffle) { /* Fisher-Yates, into a fresh vector */
-  V *c = arg(&a, "%random-shuffle");
+  V *c = arg(&a, "shuffle");
   V *v = c->t == T_VEC ? vcopy(c, c->vec.n) : from_list(T_VEC, seq(c));
   for (int i = v->vec.n; i > 1; i--) {
-    long j = random_below(i);
+    long j = random_below(i, "shuffle");
     V *tmp = v->vec.e[i - 1]; v->vec.e[i - 1] = v->vec.e[j]; v->vec.e[j] = tmp;
   }
   return v;
 }
 PRIM(p_random_seed) {
-  srandom((unsigned int)iarg(&a, "%random-seed"));
+  srandom((unsigned int)iarg(&a, "seed!"));
   return NIL;
 }
 
@@ -43,37 +42,43 @@ static double seconds(clockid_t id, const char *who) {
   if (clock_gettime(id, &ts) != 0) die("%s: clock_gettime failed", who);
   return (double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0;
 }
-PRIM(p_time_now) { (void)a; return flt(seconds(CLOCK_REALTIME, "%time-now")); }
-PRIM(p_time_monotonic) { (void)a; return flt(seconds(CLOCK_MONOTONIC, "%time-monotonic")); }
+PRIM(p_time_now) { (void)a; return flt(seconds(CLOCK_REALTIME, "now")); }
+PRIM(p_time_monotonic) { (void)a; return flt(seconds(CLOCK_MONOTONIC, "monotonic")); }
 PRIM(p_time_sleep) {
-  V *x = arg(&a, "%time-sleep");
-  if (!isnum(x)) die("time-sleep: expected a number, got %s", tname(x));
+  V *x = arg(&a, "sleep");
+  if (!isnum(x)) die("sleep: expected a number, got %s", tname(x));
   double d = x->t == T_FLT ? x->d : (double)x->i;
   double whole;
   double fraction = modf(d, &whole);
   double max_seconds = sizeof(time_t) <= sizeof(int) ? 2147483647.0 : 1.0e12;
   if (!isfinite(d) || d < 0 || d > max_seconds)
-    die("time-sleep: duration must be finite, non-negative, and in range");
+    die("sleep: duration must be finite, non-negative, and in range");
   struct timespec req = {(time_t)whole, (long)(fraction * 1000000000.0)};
   if (req.tv_nsec >= 1000000000L) { req.tv_sec++; req.tv_nsec = 0; }
-  while (nanosleep(&req, &req) != 0) if (errno != EINTR) die("time-sleep: nanosleep failed");
+  while (nanosleep(&req, &req) != 0) if (errno != EINTR) die("sleep: nanosleep failed");
   return NIL;
 }
 
-static void compile_regex(regex_t *re, const char *pattern, const char *who) {
+/* Take the arguments of a regex primitive, the pattern, the string and (if
+ * replacement is not NULL) a replacement, all before compiling the pattern
+ * into re, which the caller frees. Returns the string. */
+static const char *regex_args(V **a, regex_t *re, const char **replacement, const char *who) {
+  const char *pattern = sarg(a, who), *s = sarg(a, who);
+  if (replacement) *replacement = sarg(a, who);
   int e = regcomp(re, pattern, REG_EXTENDED);
   if (e) {
-    char msg[256]; regerror(e, re, msg, sizeof msg);
+    char msg[256];
+    regerror(e, re, msg, sizeof msg);
     die("%s: %s", who, msg);
   }
+  return s;
 }
 
-/* (%regex-find pattern s): [match group ...] for the first match, with nil for
- * a group that did not take part; or nil if there is no match */
+/* (find pattern s): [match group ...] for the first match, with nil for a
+ * group that did not take part; or nil if there is no match */
 PRIM(p_regex_find) {
-  const char *pattern = sarg(&a, "%regex-find"), *s = sarg(&a, "%regex-find");
   regex_t re;
-  compile_regex(&re, pattern, "%regex-find");
+  const char *s = regex_args(&a, &re, NULL, "find");
   size_t n = re.re_nsub + 1;
   regmatch_t *m = GC_MALLOC(sizeof(*m) * n);
   V *out = NIL;
@@ -86,19 +91,15 @@ PRIM(p_regex_find) {
   return out;
 }
 PRIM(p_regex_matches) {
-  const char *pattern = sarg(&a, "%regex-matches"), *s = sarg(&a, "%regex-matches");
   regex_t re;
-  compile_regex(&re, pattern, "%regex-matches");
-  regmatch_t m;
-  V *result = boolv(regexec(&re, s, 1, &m, 0) == 0);
+  const char *s = regex_args(&a, &re, NULL, "matches?");
+  V *result = boolv(regexec(&re, s, 0, NULL, 0) == 0);
   regfree(&re);
   return result;
 }
-PRIM(p_regex_replace) { /* every match of pattern in s, replaced by a literal string */
-  const char *pattern = sarg(&a, "%regex-replace"), *s = sarg(&a, "%regex-replace");
-  const char *replacement = sarg(&a, "%regex-replace");
+PRIM(p_regex_replace) { /* (replace pattern s new): every match, replaced by the literal new */
   regex_t re;
-  compile_regex(&re, pattern, "%regex-replace");
+  const char *replacement, *s = regex_args(&a, &re, &replacement, "replace");
   char *buf;
   size_t len, offset = 0, slen = strlen(s);
   FILE *out = open_memstream(&buf, &len);
