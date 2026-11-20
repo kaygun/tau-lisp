@@ -36,9 +36,7 @@ PRIM(p_count) {
   V *x = arg(&a, "count");
   if (x->t == T_VEC || x->t == T_SET || x->t == T_MAP) return num(x->vec.n);
   if (x->t == T_STR) return num((long)strlen(x->str));
-  long n = 0;
-  for (; iscons(x); x = cdr(x)) n++;
-  return num(n);
+  return num(list_length(x));
 }
 PRIM(p_get) { /* (get coll key [default]) */
   V *c = arg(&a, "get"), *k = arg(&a, "get");
@@ -199,8 +197,7 @@ static void msort(V **e, V **tmp, long n, V *less) {
 PRIM(p_sort) {
   V *l = seq(arg(&a, "sort"));
   V *less = iscons(a) ? car(a) : NULL;
-  long n = 0;
-  for (V *x = l; iscons(x); x = cdr(x)) n++;
+  long n = list_length(l);
   V **e = GC_MALLOC(sizeof(V *) * (size_t)(2 * n + 1)), *head = NIL, **t = &head;
   for (long i = 0; iscons(l); l = cdr(l), i++) e[i] = car(l);
   msort(e, e + n, n, less);

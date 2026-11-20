@@ -68,30 +68,22 @@ static void compile_regex(regex_t *re, const char *pattern, const char *who) {
   }
 }
 
-static V *match_groups(regex_t *re, const char *s, size_t offset, regmatch_t *m, size_t n) {
-  if (regexec(re, s + offset, n, m, offset ? REG_NOTBOL : 0) != 0) return NIL;
-  V *out = coll(T_VEC, 0);
-  for (size_t i = 0; i < n; i++) {
-    if (m[i].rm_so < 0) out = vec_push(out, NIL);
-    else {
-      size_t start = offset + (size_t)m[i].rm_so, end = offset + (size_t)m[i].rm_eo;
-      char *part = GC_MALLOC_ATOMIC(end - start + 1);
-      memcpy(part, s + start, end - start); part[end - start] = 0;
-      out = vec_push(out, str(part));
-    }
-  }
-  return out;
-}
-
+/* (%regex-find pattern s): [match group ...] for the first match, with nil for
+ * a group that did not take part; or nil if there is no match */
 PRIM(p_regex_find) {
   const char *pattern = sarg(&a, "%regex-find"), *s = sarg(&a, "%regex-find");
   regex_t re;
   compile_regex(&re, pattern, "%regex-find");
   size_t n = re.re_nsub + 1;
   regmatch_t *m = GC_MALLOC(sizeof(*m) * n);
-  V *result = match_groups(&re, s, 0, m, n);
+  V *out = NIL;
+  if (regexec(&re, s, n, m, 0) == 0) {
+    out = coll(T_VEC, 0);
+    for (size_t i = 0; i < n; i++)
+      out = vec_push(out, m[i].rm_so < 0 ? NIL : strn(s + m[i].rm_so, (size_t)(m[i].rm_eo - m[i].rm_so)));
+  }
   regfree(&re);
-  return result;
+  return out;
 }
 PRIM(p_regex_matches) {
   const char *pattern = sarg(&a, "%regex-matches"), *s = sarg(&a, "%regex-matches");

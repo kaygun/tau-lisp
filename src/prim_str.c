@@ -7,13 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static V *substr(const char *s, size_t n) { /* a new string of the first n bytes of s */
-  char *b = GC_MALLOC_ATOMIC(n + 1);
-  memcpy(b, s, n);
-  b[n] = 0;
-  return str(b);
-}
-
 /* (%str-split s [sep]): on runs of whitespace (ignoring it at the ends) without
  * sep, as Python's split(); on each occurrence of sep with it */
 PRIM(p_split) {
@@ -25,14 +18,14 @@ PRIM(p_split) {
       if (!*s) return head;
       const char *e = s;
       while (*e && !isspace((unsigned char)*e)) e++;
-      t = push(t, substr(s, (size_t)(e - s)));
+      t = push(t, strn(s, (size_t)(e - s)));
       s = e;
     }
   }
   const char *sep = sarg(&a, "split");
   size_t k = strlen(sep);
   if (!k) die("split: empty separator");
-  for (const char *e; (e = strstr(s, sep)); s = e + k) t = push(t, substr(s, (size_t)(e - s)));
+  for (const char *e; (e = strstr(s, sep)); s = e + k) t = push(t, strn(s, (size_t)(e - s)));
   push(t, str(s));
   return head;
 }
@@ -46,12 +39,12 @@ PRIM(p_strip) {
   const char *e = s + strlen(s);
   if (which & 1) while (*s && strchr(set, *s)) s++;
   if (which & 2) while (e > s && strchr(set, e[-1])) e--;
-  return substr(s, (size_t)(e - s));
+  return strn(s, (size_t)(e - s));
 }
 
 static V *map_chars(V *a, const char *who, int (*f)(int)) {
   const char *s = sarg(&a, who);
-  V *r = substr(s, strlen(s));
+  V *r = strn(s, strlen(s));
   for (char *c = (char *)r->str; *c; c++) *c = (char)f((unsigned char)*c);
   return r;
 }
@@ -96,11 +89,11 @@ PRIM(p_substring) { /* (%str-substring s start [end]); negative indices count fr
   if (lo < 0) lo += n;
   if (hi < 0) hi += n;
   if (lo < 0 || hi > n || lo > hi) die("substring: range %ld..%ld is outside 0..%ld", lo, hi, n);
-  return substr(s + lo, (size_t)(hi - lo));
+  return strn(s + lo, (size_t)(hi - lo));
 }
 PRIM(p_chars) { /* each byte of s as a one-character string */
   V *head = NIL, **t = &head;
-  for (const char *s = sarg(&a, "chars"); *s; s++) t = push(t, substr(s, 1));
+  for (const char *s = sarg(&a, "chars"); *s; s++) t = push(t, strn(s, 1));
   return head;
 }
 PRIM(p_to_number) { /* an int or float, or nil if s is not a number */

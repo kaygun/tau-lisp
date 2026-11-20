@@ -94,10 +94,12 @@ V *cons(V *a, V *d);
 /* Build a list front to back:  V *h = NIL, **t = &h;  t = push(t, x); ... */
 static inline V **push(V **t, V *x) { *t = cons(x, NIL); return &cdr(*t); }
 V *list2(V *a, V *b);
+long list_length(V *l);           /* the number of conses in l */
 V *num(long i);
 V *flt(double d);
 V *str(const char *s);
 V *take_str(char *buf);          /* a string copied from malloc'd buf, which is freed */
+V *strn(const char *s, size_t n); /* a new string of the first n bytes of s */
 V *coll(int t, int n);
 V *intern(const char *name);
 V *global_names(void);            /* every symbol with a global definition */

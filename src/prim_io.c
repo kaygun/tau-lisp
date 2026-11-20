@@ -107,8 +107,7 @@ PRIM(p_spawn) {
     argv = sh;
   } else {
     V *l = seq(cmd);
-    int n = 0;
-    for (V *x = l; iscons(x); x = cdr(x)) n++;
+    int n = (int)list_length(l);
     if (!n) die("spawn: empty command");
     argv = GC_MALLOC(sizeof(char *) * (size_t)(n + 1));
     for (int i = 0; iscons(l); l = cdr(l), i++) {

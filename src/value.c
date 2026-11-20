@@ -36,6 +36,11 @@ _Noreturn void die(const char *fmt, ...) {
 V *mk(int t) { V *v = GC_MALLOC(sizeof(V)); v->t = t; return v; }
 V *cons(V *a, V *d) { V *v = mk(T_CONS); v->c.a = a; v->c.d = d; return v; }
 V *list2(V *a, V *b) { return cons(a, cons(b, NIL)); }
+long list_length(V *l) {
+  long n = 0;
+  for (; iscons(l); l = cdr(l)) n++;
+  return n;
+}
 /* integers in [-SMALL_MIN, SMALL_MAX) are preallocated and shared */
 enum { SMALL_MIN = 128, SMALL_MAX = 1024 };
 static V small_ints[SMALL_MIN + SMALL_MAX];
@@ -48,6 +53,12 @@ V *num(long i) {
 V *flt(double d) { V *v = mk(T_FLT); v->d = d; return v; }
 V *str(const char *s) { V *v = mk(T_STR); v->str = s; return v; }
 V *take_str(char *buf) { V *s = str(GC_STRDUP(buf)); free(buf); return s; }
+V *strn(const char *s, size_t n) {
+  char *b = GC_MALLOC_ATOMIC(n + 1);
+  memcpy(b, s, n);
+  b[n] = 0;
+  return str(b);
+}
 static V *vec_cap(int n, int cap) {
   V *v = mk(T_VEC);
   v->vec.n = n;
