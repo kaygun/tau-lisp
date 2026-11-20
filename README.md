@@ -74,7 +74,9 @@ An error can be any value. `try` catches it, with optional `catch` and
   [language reference](docs/language.md).
 - **Core library:** `cond`, `and`, `or`, `loop`, `try`, `->`, `import` and the
   everyday functions, written in tau-lisp itself in
-  [`lib/core.tl`](lib/core.tl). `format` and `print` are built in.
+  [`lib/core.tl`](lib/core.tl), plus C primitives such as `map`, `format` and
+  `print`. Everything available without an import is listed in the
+  [core functions](docs/core.md).
 - **Modules:** these ship with the interpreter and load with `import`. See the
   [library reference](docs/libraries.md).
 
@@ -100,9 +102,9 @@ macros, modules, strings and I/O. It also includes a natural-deduction prover
 |---|---|
 | `src/` | the interpreter: reader, evaluator, printer, hash tries, primitives |
 | `lib/` | the core library and the built-in modules, compiled into `./tau` |
-| `docs/` | the language, library and runtime references |
+| `docs/` | the language, core-function and library references, and implementation notes |
 | `examples/` | example programs |
 | `tests/`, `bench/` | the test suites and the benchmarks |
 
 How the interpreter represents values, environments, vectors and hash tries is
-described in the [runtime notes](docs/runtime.md).
+described in the [implementation notes](docs/implementation.md).

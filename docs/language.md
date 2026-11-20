@@ -1,5 +1,9 @@
 # Language reference
 
+The syntax and semantics of tau-lisp. The functions that are always
+available are listed in the [core functions](core.md), and the modules that
+`import` loads in the [library reference](libraries.md).
+
 ## Syntax
 
 | Form | Meaning |
@@ -235,96 +239,25 @@ surrounding scope (not seeing the patterns before them):
 
 A `recur` that is not in tail position is an error.
 
-## Numbers
+## Errors
 
-Arithmetic stays in integers until a float is involved.
-Integer arithmetic that exceeds the machine integer range raises an error.
-
-| Function | Notes |
-|---|---|
-| `+ - * /` | variadic. `(- x)` negates. `/` returns an int when the division is exact, otherwise a float: `(/ 6 3)` gives `2`, `(/ 1 2)` gives `0.5` |
-| `quot`, `mod` | integer quotient. `mod` also works on floats |
-| `< > <= >=` | numeric comparison chains; ints and floats mix freely |
-| `==` | numeric equality: `(== 1 1.0)` is `t` |
-| `float`, `int` | convert (`int` truncates toward zero) |
-| `floor ceil round abs` | the first three return ints |
-| `inc`, `dec` | add or subtract 1 |
-| `sqrt exp log sin cos tan atan` | return floats |
-| `pow` | exact for a non-negative integer exponent, otherwise a float |
-| `pi` | constant |
-
-## Equality and types
-
-- `(= a b ...)` is structural equality. Sets and maps compare without regard to
-  order. Ints and floats are never `=`: `(= 1 1.0)` is `nil`. Use `==` for
-  numbers.
-- `(compare a b)` gives -1, 0, or 1, ordering any two values (see
-  [the `seq` module](libraries.md#the-seq-module)); `sort` uses it by default.
-- `(not x)`, `(atom? x)`, `(identity x)`
-- Type predicates: `number?`, `string?`, `symbol?`, `list?` (a non-empty
-  list; `nil` is not one), `vector?`, `set?`, `map?`, `fn?`
-- `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
-  :vector :set :map :fn :macro`.
-
-## Collections
-
-| Function | Description |
-|---|---|
-| `cons car cdr list` | pairs and lists (`car`/`cdr` of `nil` is `nil`) |
-| `vector`, `hash-set`, `hash-map` | constructors |
-| `(count c)` | length of a list, vector, set, map, or string |
-| `(get c k [default])` | vector or list index, map key, or set member |
-| `(c k)` | collections are callable: `([1 2 3] 0)`, `({:a 1} :a)`, `(#{1} 1)` |
-| `(contains? c k)` | vector index, map key, or set member |
-| `(assoc c k v ...)` | map put, or vector set (index = count appends) |
-| `(dissoc m k ...)`, `(disj s x ...)` | remove map keys or set members |
-| `(conj c x ...)` | list: prepend; vector: append; set: add; map: add `[k v]` |
-| `keys`, `vals` | lists of a map's keys and values |
-| `(seq c)` | any collection as a list; a map gives `[k v]` entries |
-| `reverse` | reversed list |
-| `(into to from)` | `conj` every element of `from` onto `to`: `(into #{} [1 1 2])` gives `#{1 2}` |
-| `(range end)`, `(range start end [step])` | list of integers |
-
-### `cons` versus `conj`
-
-`cons` always builds a pair, whatever its second argument is, so `car` and
-`cdr` take apart exactly what `cons` put together. `conj` adds elements to a
-collection and returns a collection of the same kind, adding where it is cheap
-for that kind:
-
-| `x` | `(cons 0 x)` | `(conj x 0)` |
-|---|---|---|
-| `'(1 2)` | `(0 1 2)` | `(0 1 2)` |
-| `[1 2]` | `(0 . [1 2])` | `[1 2 0]` |
-| `#{1 2}` | `(0 . #{1 2})` | `#{0 1 2}` |
-| `{:a 1}` | `(0 . {:a 1})` | error: map entries must be `[k v]`; `(conj {:a 1} [:b 2])` gives `{:a 1 :b 2}` |
-
-On lists, `conj` is `cons` with the arguments flipped (and it accepts several
-elements). Use `cons` to build lists and code, and `conj` in code that works
-on any collection, for example `(foldl conj #{} xs)`.
-
-### Higher-order functions
-
-| Function | Description |
-|---|---|
-| `(map f c ...)` | apply `f` element-wise; stops at the shortest collection |
-| `(filter pred c)` | keep the elements where `pred` is true |
-| `(foldl f init c)` | `(f (f (f init x1) x2) x3)` |
-| `(foldr f init c)` | `(f x1 (f x2 (f x3 init)))` |
-| `(apply f a ... coll)` | call `f` with the spread arguments |
-
-Maps and sets iterate (and print) in **hash order**, not insertion order:
-`{:a 1 :b 2}` may print as `{:b 2 :a 1}`. The order is the same on every run.
-
-`map` and `filter` keep the shape of their (first) collection: lists stay
-lists, vectors stay vectors, sets stay sets. A map is traversed as `[k v]`
-entries: `filter` on a map returns a map, and `map` on a map returns a list.
+An error is a value: the message string of a built-in error or of `error`, or
+whatever was given to `throw`. `try` catches it:
 
 ```lisp
-(map + [1 2 3] [10 20 30 40])                  ; [11 22 33]
-(filter (lambda ([k v]) (> v 1)) {:a 1 :b 2})  ; {:b 2}
-(foldr cons nil [1 2 3])                       ; (1 2 3)
+(try (car 5) (catch e (str "caught: " e)))        ; "caught: car: int is not a list"
+(try (throw {:code 42}) (catch {:code c} c))      ; 42: the catch variable is a pattern
+(try (risky) (catch e (log e) :fallback) (finally (cleanup)))
 ```
+
+`(try body... (catch e handler...) (finally cleanup...))` evaluates `body`. If
+it raises an error, the error is bound to `e` (which may be any pattern) and
+the handler's value is returned. `finally` runs last in every case, including
+when the handler itself raises an error. Both clauses are optional. A handler
+can raise again, with `throw` or `error`, to pass the error outward.
+
+An uncaught error aborts the current top-level form. The REPL then continues; a script
+stops with exit status 1.
 
 ## Modules
 
@@ -372,3 +305,8 @@ A module is a file of definitions. `import` loads it and binds its names:
   `reverse`, or imports a module's `map` with `(* :from m)`, your own code sees
   the new definition, but the library and other modules keep working. (A
   consequence: library functions print as `#<fn core/reverse>`.)
+
+## Reserved names
+
+Names starting with `%` (such as `%load-module`) are internal to the library
+and the interpreter; don't define `%` names in your own code.

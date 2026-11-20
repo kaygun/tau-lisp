@@ -1,0 +1,147 @@
+# Core functions
+
+These are available everywhere without an import. Most are C primitives;
+the rest are defined in tau-lisp in [`lib/core.tl`](../lib/core.tl) (see the
+[implementation notes](implementation.md#the-core-library)).
+
+## Numbers
+
+Arithmetic stays in integers until a float is involved.
+Integer arithmetic that exceeds the machine integer range raises an error.
+
+| Function | Notes |
+|---|---|
+| `+ - * /` | variadic. `(- x)` negates. `/` returns an int when the division is exact, otherwise a float: `(/ 6 3)` gives `2`, `(/ 1 2)` gives `0.5` |
+| `quot`, `mod` | integer quotient. `mod` also works on floats |
+| `< > <= >=` | numeric comparison chains; ints and floats mix freely |
+| `==` | numeric equality: `(== 1 1.0)` is `t` |
+| `float`, `int` | convert (`int` truncates toward zero) |
+| `floor ceil round abs` | the first three return ints |
+| `inc`, `dec` | add or subtract 1 |
+| `sqrt exp log sin cos tan atan` | return floats |
+| `pow` | exact for a non-negative integer exponent, otherwise a float |
+| `pi` | constant |
+
+## Equality and types
+
+- `(= a b ...)` is structural equality. Sets and maps compare without regard to
+  order. Ints and floats are never `=`: `(= 1 1.0)` is `nil`. Use `==` for
+  numbers.
+- `(compare a b)` gives -1, 0, or 1, ordering any two values (see
+  [the `seq` module](libraries.md#the-seq-module)); `sort` uses it by default.
+- `(not x)`, `(atom? x)`, `(identity x)`
+- Type predicates: `number?`, `string?`, `symbol?`, `list?` (a non-empty
+  list; `nil` is not one), `vector?`, `set?`, `map?`, `fn?`
+- `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
+  :vector :set :map :fn :macro`.
+
+## Collections
+
+| Function | Description |
+|---|---|
+| `cons car cdr list` | pairs and lists (`car`/`cdr` of `nil` is `nil`) |
+| `vector`, `hash-set`, `hash-map` | constructors |
+| `(count c)` | length of a list, vector, set, map, or string |
+| `(get c k [default])` | vector or list index, map key, or set member |
+| `(c k)` | collections are callable: `([1 2 3] 0)`, `({:a 1} :a)`, `(#{1} 1)` |
+| `(contains? c k)` | vector index, map key, or set member |
+| `(assoc c k v ...)` | map put, or vector set (index = count appends) |
+| `(dissoc m k ...)`, `(disj s x ...)` | remove map keys or set members |
+| `(conj c x ...)` | list: prepend; vector: append; set: add; map: add `[k v]` |
+| `keys`, `vals` | lists of a map's keys and values |
+| `(seq c)` | any collection as a list; a map gives `[k v]` entries |
+| `reverse` | reversed list |
+| `(into to from)` | `conj` every element of `from` onto `to`: `(into #{} [1 1 2])` gives `#{1 2}` |
+| `(range end)`, `(range start end [step])` | list of integers |
+
+### `cons` versus `conj`
+
+`cons` always builds a pair, whatever its second argument is, so `car` and
+`cdr` take apart exactly what `cons` put together. `conj` adds elements to a
+collection and returns a collection of the same kind, adding where it is cheap
+for that kind:
+
+| `x` | `(cons 0 x)` | `(conj x 0)` |
+|---|---|---|
+| `'(1 2)` | `(0 1 2)` | `(0 1 2)` |
+| `[1 2]` | `(0 . [1 2])` | `[1 2 0]` |
+| `#{1 2}` | `(0 . #{1 2})` | `#{0 1 2}` |
+| `{:a 1}` | `(0 . {:a 1})` | error: map entries must be `[k v]`; `(conj {:a 1} [:b 2])` gives `{:a 1 :b 2}` |
+
+On lists, `conj` is `cons` with the arguments flipped (and it accepts several
+elements). Use `cons` to build lists and code, and `conj` in code that works
+on any collection, for example `(foldl conj #{} xs)`.
+
+### Higher-order functions
+
+| Function | Description |
+|---|---|
+| `(map f c ...)` | apply `f` element-wise; stops at the shortest collection |
+| `(filter pred c)` | keep the elements where `pred` is true |
+| `(foldl f init c)` | `(f (f (f init x1) x2) x3)` |
+| `(foldr f init c)` | `(f x1 (f x2 (f x3 init)))` |
+| `(apply f a ... coll)` | call `f` with the spread arguments |
+
+Maps and sets iterate (and print) in **hash order**, not insertion order:
+`{:a 1 :b 2}` may print as `{:b 2 :a 1}`. The order is the same on every run.
+
+`map` and `filter` keep the shape of their (first) collection: lists stay
+lists, vectors stay vectors, sets stay sets. A map is traversed as `[k v]`
+entries: `filter` on a map returns a map, and `map` on a map returns a list.
+
+```lisp
+(map + [1 2 3] [10 20 30 40])                  ; [11 22 33]
+(filter (lambda ([k v]) (> v 1)) {:a 1 :b 2})  ; {:b 2}
+(foldr cons nil [1 2 3])                       ; (1 2 3)
+```
+
+## Output and strings
+
+| Function | Description |
+|---|---|
+| `(print x ...)` | print readably (strings keep their quotes), then a newline |
+| `(println x ...)` | print with strings raw, then a newline |
+| `(str x ...)` | concatenate the printed forms into a string |
+
+`(format [stream] control arg ...)` returns a string with each directive in
+`control` replaced, in order, by an argument. With a stream first, it writes
+the string there and returns `nil`:
+
+```lisp
+(format "x = ~a and y = ~a" 10 "str1")     ; "x = 10 and y = str1"
+(format "~s has ~d items, ~,2f each~%" "box" 3 1.5)   ; "\"box\" has 3 items, 1.50 each\n"
+(format io/stdout "done: ~a~%" result)       ; a stream first: write it there
+```
+
+| Directive | Meaning |
+|---|---|
+| `~a` | the argument printed as by `str` (strings raw) |
+| `~s` | the argument printed readably, as by `print` (strings quoted) |
+| `~d` | an integer |
+| `~f`, `~,Nf` | a number as a float, with 6 or `N` decimals |
+| `~%`, `~~` | a newline, a tilde |
+
+Too few or too many arguments, or an unknown directive, is an error.
+
+String functions such as `split`, `strip` and `join` are in the
+[`string` module](libraries.md#the-string-module).
+
+Values that have no literal syntax print in angle brackets: `#<fn name>` for
+functions, built-in or not (`#<fn anonymous>` for an unnamed one; a module
+function that is an alias of a primitive prints with the primitive's name,
+e.g. `string/split` as `#<fn %str-split>`), `#<macro name>`, and
+`#<stream name>` or `#<binary-stream name>`, followed by `closed` once closed.
+
+## Evaluation and errors
+
+| Function | Description |
+|---|---|
+| `(error x ...)` | raise an error whose value is the message, the `x`s printed as by `str` |
+| `(throw v)` | raise an error whose value is `v` (any value) |
+| `(read-file "file.tl")` | every form in a file, as a list |
+| `(eval form)` | evaluate a form at top level |
+| `(symbol "name")` | the symbol with that name |
+| `args` | the command-line arguments after the script, as a list of strings (`nil` in the REPL) |
+
+`try`, which catches errors, is described under
+[Errors](language.md#errors).
