@@ -36,8 +36,7 @@ static V *readseq(Rd *r, int close, int dotted) {
       getc(r->f);
       return head;
     }
-    *tail = cons(x, NIL);
-    tail = &cdr(*tail);
+    tail = push(tail, x);
   }
 }
 

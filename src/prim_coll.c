@@ -122,6 +122,14 @@ static int cmp_ptr(V *x, V *y) {
   uintptr_t a = (uintptr_t)x, b = (uintptr_t)y;
   return (a > b) - (a < b);
 }
+/* the elements of a set, or the keys of a map, in compare's order */
+static V **sorted_keys(V *c) {
+  size_t n = (size_t)c->vec.n, w = c->t == T_MAP ? 2 : 1;
+  V **e = entries(c), **k = GC_MALLOC(sizeof(V *) * n + 1);
+  for (size_t i = 0; i < n; i++) k[i] = e[w * i];
+  qsort(k, n, sizeof(V *), cmp_values);
+  return k;
+}
 static int compare(V *x, V *y) {
   if (isnum(x) && isnum(y)) {
     if (x->t == T_INT && y->t == T_INT) return cmp_int(x->i, y->i);
@@ -154,29 +162,16 @@ static int compare(V *x, V *y) {
     }
     return cmp_int(x->vec.n, y->vec.n);
   }
-  case T_SET: {
+  case T_SET: case T_MAP: { /* sorted elements (map keys), then each key's values */
     if (equal(x, y)) return 0;
-    size_t n = (size_t)x->vec.n, m = (size_t)y->vec.n;
-    V **aa = GC_MALLOC(sizeof(V *) * n), **bb = GC_MALLOC(sizeof(V *) * m);
-    memcpy(aa, entries(x), sizeof(V *) * n); memcpy(bb, entries(y), sizeof(V *) * m);
-    qsort(aa, n, sizeof(V *), cmp_values); qsort(bb, m, sizeof(V *), cmp_values);
-    for (size_t i = 0; i < n && i < m; i++) { int c = compare(aa[i], bb[i]); if (c) return c; }
-    return cmp_int((long)n, (long)m);
-  }
-  case T_MAP: {
-    if (equal(x, y)) return 0;
-    size_t n = (size_t)x->vec.n, m = (size_t)y->vec.n;
-    V **ak = GC_MALLOC(sizeof(V *) * n), **bk = GC_MALLOC(sizeof(V *) * m);
-    V **a = entries(x), **b = entries(y);
-    for (size_t i = 0; i < n; i++) ak[i] = a[2 * i];
-    for (size_t i = 0; i < m; i++) bk[i] = b[2 * i];
-    qsort(ak, n, sizeof(V *), cmp_values); qsort(bk, m, sizeof(V *), cmp_values);
-    for (size_t i = 0; i < n && i < m; i++) {
-      int c = compare(ak[i], bk[i]);
-      if (!c) c = compare(coll_get(x, ak[i], NIL), coll_get(y, bk[i], NIL));
+    long n = x->vec.n, m = y->vec.n;
+    V **a = sorted_keys(x), **b = sorted_keys(y);
+    for (long i = 0; i < n && i < m; i++) {
+      int c = compare(a[i], b[i]);
+      if (!c && x->t == T_MAP) c = compare(coll_get(x, a[i], NIL), coll_get(y, b[i], NIL));
       if (c) return c;
     }
-    return cmp_int((long)n, (long)m);
+    return cmp_int(n, m);
   }
   case T_NIL: case T_TRUE: return 0;
   default: return cmp_ptr(x, y);

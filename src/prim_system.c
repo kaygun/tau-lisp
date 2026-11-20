@@ -102,42 +102,29 @@ PRIM(p_regex_matches) {
   regfree(&re);
   return result;
 }
-static void append_bytes(char **buf, size_t *used, size_t *cap, const char *s, size_t n) {
-  if (*used + n + 1 > *cap) {
-    size_t next = *cap;
-    while (*used + n + 1 > next) next *= 2;
-    char *grown = GC_MALLOC_ATOMIC(next);
-    memcpy(grown, *buf, *used);
-    *buf = grown;
-    *cap = next;
-  }
-  memcpy(*buf + *used, s, n);
-  *used += n;
-}
-PRIM(p_regex_replace) {
+PRIM(p_regex_replace) { /* every match of pattern in s, replaced by a literal string */
   const char *pattern = sarg(&a, "%regex-replace"), *s = sarg(&a, "%regex-replace");
   const char *replacement = sarg(&a, "%regex-replace");
   regex_t re;
   compile_regex(&re, pattern, "%regex-replace");
-  size_t cap = 64, used = 0, offset = 0, slen = strlen(s), rlen = strlen(replacement);
-  char *out = GC_MALLOC_ATOMIC(cap);
+  char *buf;
+  size_t len, offset = 0, slen = strlen(s);
+  FILE *out = open_memstream(&buf, &len);
   regmatch_t m;
   while (regexec(&re, s + offset, 1, &m, offset ? REG_NOTBOL : 0) == 0) {
     size_t start = offset + (size_t)m.rm_so, end = offset + (size_t)m.rm_eo;
-    append_bytes(&out, &used, &cap, s + offset, start - offset);
-    append_bytes(&out, &used, &cap, replacement, rlen);
+    fwrite(s + offset, 1, start - offset, out);
+    fputs(replacement, out);
     offset = end;
-    if (start == end) {
-      if (offset < slen) {
-        append_bytes(&out, &used, &cap, s + offset, 1);
-        offset++;
-      } else break;
+    if (start == end) { /* an empty match: copy one byte so the search moves on */
+      if (offset == slen) break;
+      fputc(s[offset++], out);
     }
   }
-  append_bytes(&out, &used, &cap, s + offset, slen - offset);
-  out[used] = 0;
+  fputs(s + offset, out);
+  fclose(out);
   regfree(&re);
-  return str(out);
+  return take_str(buf);
 }
 
 void init_prim_system(void) {
