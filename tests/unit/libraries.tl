@@ -89,6 +89,16 @@
   (check (= (count (time/elapsed (lambda () :done))) 2))
   (check-error (time/sleep -1)))
 
+(deftest io-library
+  (import io)
+  (defun zeros (n) (io/with-open ((s "/dev/zero" :binary)) (io/read s n)))
+  (check (= [(count (zeros 10000)) (zeros 0) (zeros 3)] [10000 [] [0 0 0]]))
+  (check-error (zeros 2147483648))                      ; more than a vector holds
+  (check (= (io/with-open ((s "/dev/null" :binary)) (io/read s 5)) nil))
+  (check-error (io/close io/stdout))                    ; standard streams stay open
+  (check-error (io/close io/stdin))
+  (check-error (io/close io/stderr)))
+
 (deftest regex-library
   (import regex)
   (check (regex/matches? "^[a-z]+$" "tau"))

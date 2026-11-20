@@ -115,7 +115,7 @@ kind of stream is an error that names the right operation.
 | `(errors p)` | what a process with `:stderr :separate` has written to stderr so far |
 | `(slurp path)`, `(spit path x ...)` | read a whole file; write one |
 | `(run cmd)` | run a command and return its output (with stderr) as a string |
-| `stdin`, `stdout`, `stderr` | the standard streams |
+| `stdin`, `stdout`, `stderr` | the standard streams; closing one is an error |
 
 Devices are opened like files, e.g. `(open "/dev/null" :write)`.
 

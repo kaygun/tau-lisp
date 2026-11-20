@@ -10,6 +10,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -86,6 +87,18 @@ PRIM(p_open) {
   return owned(stream(f, path, 0, NULL, o.binary));
 }
 
+/* Release what spawn has set up so far (a descriptor of -1, or a pid of -1, is
+ * not there yet), then raise the error in errno. Closing our end of the pipe
+ * first lets a started child finish before it is waited for. */
+static _Noreturn void spawn_failed(FILE *err, int fd1, int fd2, pid_t pid) {
+  int e = errno;
+  if (fd1 >= 0) close(fd1);
+  if (fd2 >= 0) close(fd2);
+  if (pid > 0) waitpid(pid, NULL, 0);
+  if (err) fclose(err);
+  die("spawn: %s", strerror(e));
+}
+
 /* (%io-spawn cmd option ...): cmd is a string run by sh -c, or a vector or
  * list of strings run directly. :read (default) reads the child's stdout,
  * :write feeds its stdin. :stderr defaults to :merge for :read and :separate
@@ -115,14 +128,16 @@ PRIM(p_spawn) {
       argv[i] = car(l)->str;
     }
   }
-  FILE *err = how == intern(":separate") ? tmpfile() : NULL;
+  FILE *err = NULL;
+  if (how == intern(":separate") && !(err = tmpfile()))
+    die("spawn: cannot create a file for stderr: %s", strerror(errno));
   int fd[2];
-  if (pipe(fd) < 0) die("spawn: %s", strerror(errno));
+  if (pipe(fd) < 0) spawn_failed(err, -1, -1, -1);
   int mine = writing ? fd[1] : fd[0], theirs = writing ? fd[0] : fd[1];
   fcntl(mine, F_SETFD, FD_CLOEXEC); /* later children must not inherit our end */
   fflush(NULL);
   pid_t pid = fork();
-  if (pid < 0) die("spawn: %s", strerror(errno));
+  if (pid < 0) spawn_failed(err, mine, theirs, -1);
   if (pid == 0) {
     dup2(theirs, writing ? 0 : 1);
     if (how == intern(":merge")) dup2(theirs, 2);
@@ -133,16 +148,29 @@ PRIM(p_spawn) {
     _exit(127); /* exec failed: the usual "command not found" status */
   }
   close(theirs);
-  return owned(stream(fdopen(mine, writing ? "w" : "r"), join(cons(cmd, NIL), 0, ""), pid, err, o.binary));
+  FILE *f = fdopen(mine, writing ? "w" : "r");
+  if (!f) spawn_failed(err, mine, -1, pid);
+  return owned(stream(f, join(cons(cmd, NIL), 0, ""), pid, err, o.binary));
 }
 
-PRIM(p_close) { return num(close_stream(stream_arg(&a, "close", ANY))); } /* again: same status */
+PRIM(p_close) { /* closing again returns the same status */
+  V *s = stream_arg(&a, "close", ANY);
+  if (s->io.f && (s->io.f == stdin || s->io.f == stdout || s->io.f == stderr))
+    die("close: %s is a standard stream and cannot be closed", s->io.name);
+  return num(close_stream(s));
+}
 
-/* everything from f's current position to its end, as a fresh buffer */
-static char *slurp(FILE *f, size_t *len) {
+/* up to limit bytes from f (all of the rest if limit is negative), as a fresh
+ * malloc'd buffer; the buffer grows with what is read, not with limit */
+static char *slurp(FILE *f, long limit, size_t *len) {
   char *buf, chunk[4096];
   FILE *out = open_memstream(&buf, len);
-  for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) fwrite(chunk, 1, n, out);
+  for (size_t total = 0, n;; total += n) {
+    size_t want = sizeof chunk;
+    if (limit >= 0 && (size_t)limit - total < want) want = (size_t)limit - total;
+    if (want == 0 || (n = fread(chunk, 1, want, f)) == 0) break;
+    fwrite(chunk, 1, n, out);
+  }
   fclose(out);
   return buf;
 }
@@ -158,18 +186,15 @@ PRIM(p_read_line) { /* the next line without its newline, or nil at the end */
 }
 PRIM(p_read_all) { /* the rest of a text stream as one string */
   size_t len;
-  return take_str(slurp(stream_arg(&a, "read-all", 0)->io.f, &len));
+  return take_str(slurp(stream_arg(&a, "read-all", 0)->io.f, -1, &len));
 }
 PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or nil at the end */
   V *s = stream_arg(&a, "read", 1);
   long want = iscons(a) ? iarg(&a, "read") : -1;
-  unsigned char *buf;
+  if (want > INT_MAX) die("read: %ld bytes are more than a vector can hold", want);
   size_t len;
-  if (want < 0) buf = (unsigned char *)slurp(s->io.f, &len);
-  else {
-    buf = malloc((size_t)want + 1);
-    len = fread(buf, 1, (size_t)want, s->io.f);
-  }
+  unsigned char *buf = (unsigned char *)slurp(s->io.f, want, &len);
+  if (len > INT_MAX) { free(buf); die("read: the stream holds more bytes than a vector can"); }
   V *v = NIL;
   if (len > 0 || want == 0) {
     v = coll(T_VEC, (int)len);
@@ -199,8 +224,9 @@ PRIM(p_errors) { /* what a process wrote to stderr with :stderr :separate, so fa
   /* the child shares this file's offset, so read with pread and leave it be */
   int fd = fileno(s->io.err);
   off_t len = lseek(fd, 0, SEEK_END);
+  if (len <= 0) return str("");
   char *buf = GC_MALLOC_ATOMIC((size_t)len + 1);
-  ssize_t n = len > 0 ? pread(fd, buf, (size_t)len, 0) : 0;
+  ssize_t n = pread(fd, buf, (size_t)len, 0);
   buf[n > 0 ? n : 0] = 0;
   return str(buf);
 }
