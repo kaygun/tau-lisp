@@ -1,5 +1,5 @@
 ; Collections unit tests. Loaded by tests/unit.tl.
-(import (deftest check check-error :from test))
+(import (deftest check check-error :from test) seq io)
 
 
 (deftest immutable-collections
@@ -45,3 +45,24 @@
   (check (= (get {0.0 :zero} -0.0) :zero))
   (check (not (contains? #{1} 1.0)))
   (check (= (count (foldl (lambda (s i) (conj s (str "k" i))) #{} (range 3000))) 3000)))
+
+(deftest counting-lists
+  (check (= [(count nil) (count '(1 2 3)) (count '(1 2 . 3)) (count (range 1000))] [0 3 2 1000]))
+  (check (= [(seq/sort nil) (seq/sort '(1)) (seq/sort '(2 1))] [nil '(1) '(1 2)]))
+  (check-error (io/spawn []))
+  (check-error (io/spawn nil)))
+
+(deftest ordering-sets-and-maps
+  (check (= [(compare #{1 2} #{1 3}) (compare #{1 2 3} #{1 2}) (compare #{} #{}) (compare #{} #{1})]
+            [-1 1 0 -1]))
+  (check (= [(compare {:a 1} {:a 2}) (compare {:a 1} {:b 0}) (compare {:a 1 :b 2} {:b 2 :a 1})
+             (compare {:a 1} {:a 1 :b 0})]
+            [-1 -1 0 -1]))
+  ; elements and keys compare in sorted order, not hash order: 1 < 3 decides
+  (check (= [(compare #{1 7} #{3 8}) (compare #{3 8} #{1 7})] [-1 1]))
+  (check (= [(compare {1 :a 7 :b} {3 :a 8 :b}) (compare {3 :a 8 :b} {1 :a 7 :b})] [-1 1]))
+  (check (= (compare (into #{} (range 50)) (into #{} (reverse (range 50)))) 0))
+  (check (= (compare (into #{} (range 50)) (into #{} (range 51))) -1))
+  (check (= [(compare #{#{2} #{1}} #{#{1} #{3}}) (compare {#{1} :x} {#{1} :y})] [-1 -1]))
+  (check (= (seq/sort [#{3} #{1 2} #{1} #{}]) [#{} #{1} #{1 2} #{3}]))
+  (check (= (seq/sort [{:b 1} {:a 9} {:a 1}]) [{:a 1} {:a 9} {:b 1}])))

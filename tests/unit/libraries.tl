@@ -17,6 +17,17 @@
   (check (= [(substring "hello" -3) (chars "ab") (to-number "2.5") (to-number "x")] ["llo" '("a" "b") 2.5 nil]))
   (check-error (substring "abc" 2 9)))
 
+(deftest string-pieces
+  (import string)
+  (check (= [(string/split "" ",") (string/split "") (string/split ",a," ",")] ['("") nil '("" "a" "")]))
+  (check (= [(string/strip "   ") (string/rstrip "hi  ")] ["" "hi"]))
+  (check (= [(string/substring "hello" 0 0) (string/substring "hello" 1 -1) (string/substring "hello" 0)]
+            ["" "ell" "hello"]))
+  (check (= [(string/chars "") (string/lower "")] [nil ""]))
+  ; multibyte UTF-8 passes through byte for byte
+  (check (= [(string/upper "é") (count (string/chars "é")) (apply str (string/chars "é"))] ["é" 2 "é"]))
+  (check (= (string/split "α,β" ",") '("α" "β"))))
+
 (deftest seq-elements
   (check (= [(seq/first [1 2]) (seq/second '(1 2)) (seq/last [1 2 3]) (seq/rest [1 2 3])] [1 2 3 '(2 3)]))
   (check (= [(seq/first nil) (seq/last [])] [nil nil]))
@@ -85,6 +96,9 @@
   (check (= (regex/find "([a-z]+)-([0-9]+)" "id=abc-42!") ["abc-42" "abc" "42"]))
   (check (= (regex/find "(a)?b" "b") ["b" nil]))
   (check (= (regex/find "z+" "abc") nil))
+  (check (= [(regex/find "(a)|(b)" "b") (regex/find "" "abc") (regex/find "b(c*)" "abd")]
+            [["b" nil "b"] [""] ["b" ""]]))
+  (check (= (regex/find "é(.)" "xéy") ["éy" "y"]))
   (check (= (regex/replace "[0-9]+" "a12b3" "#") "a#b#"))
   (check (= (regex/replace "x*" "ab" "-") "-a-b-"))
   (check-error (regex/find "[" "x")))
