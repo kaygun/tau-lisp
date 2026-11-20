@@ -1,24 +1,7 @@
 # tau-lisp
 
-A small, immutable-by-default Lisp-1 written in C11. It was inspired by
-[sectorlisp](https://github.com/jart/sectorlisp)'s eval/apply core, and adds:
-
-- pattern matching in `let`, `loop`, function parameters, and `match`
-- literals for vectors `[...]`, sets `#{...}`, and hash maps `{...}`
-- lexical scope with lambdas that capture their creation environment
-- tail-call elimination and Clojure-style `loop` / `recur`
-- **holes** for partial application, `(map (+ 10 _) xs)`, and a hole-based
-  threading macro `->`
-- **modules** with Python-style imports: `(import (mean (stddev sd) :from stats))`
-- `try` / `catch` / `finally`, with any value as an error
-- `(format "x = ~a" x)` and a `string` module
-- a `seq` module (`sort`, `group-by`, `take`, `zip`, ...) and a `test` module
-- `random`, `time`, and `regex` modules for pseudo-random values, clocks and
-  sleeping, and POSIX extended regular expressions
-- an `io` module: `with-open` for files, pipes and devices (text or bytes), and
-  `with-process` for reading a command's output, with its stderr, as a stream
-- persistent hash-trie maps and sets, integers and floats
-- a core library written in tau-lisp itself (`lib/core.tl`)
+A small, immutable-by-default Lisp-1 written in C11, inspired by
+[sectorlisp](https://github.com/jart/sectorlisp)'s eval/apply core.
 
 ```lisp
 (defun area (shape)
@@ -32,7 +15,7 @@ A small, immutable-by-default Lisp-1 written in C11. It was inspired by
 
 ## Build and run
 
-Requirements: a C11 compiler, GNU Make, and the Boehm GC (`libgc`).
+You need a C11 compiler, GNU Make, and the Boehm GC (`libgc`).
 
 ```sh
 make                  # build ./tau
@@ -42,16 +25,84 @@ make bench            # interpreter microbenchmarks
 ./tau script.tl a b   # run script.tl with args = ("a" "b")
 ```
 
-A script stops at its first uncaught error. The REPL reports an error and
-continues with the next form.
+A script stops at its first uncaught error. The REPL reports the error and
+goes on to the next form.
+
+## A quick tour
+
+Values never change. Every collection operation returns a new value, and
+vectors `[...]`, sets `#{...}` and hash maps `{...}` are persistent
+structures, so the new value shares most of its memory with the old one.
+
+Patterns work everywhere a name is bound: in `let`, `loop`, function
+parameters and `match`.
+
+```lisp
+(loop ((i 0) (acc []))
+  (if (= i 5) acc (recur (inc i) (conj acc (* i i)))))    ; [0 1 4 9 16]
+```
+
+Every tail call runs in constant stack space, and `loop` / `recur` give
+explicit loops.
+
+A call with holes `_` is a partial application. The threading macro `->`
+passes a value through the holes of each form in turn:
+
+```lisp
+(-> [1 2 3 4] (filter (< 1 _) _) (map (* 10 _) _))      ; [20 30 40]
+```
+
+Modules use Python-style imports:
+
+```lisp
+(import (sort group-by :from seq))
+(group-by (mod _ 2) (sort [5 3 8 1]))                    ; {0 [8] 1 [1 3 5]}
+```
+
+An error can be any value. `try` catches it, with optional `catch` and
+`finally` clauses:
+
+```lisp
+(try (error "bad input: " 42)
+     (catch msg (str "caught " msg)))                    ; "caught bad input: 42"
+```
+
+## What's included
+
+- **Language:** lexical scope, macros, quasiquote, ints and floats with
+  overflow checks, and structural equality. See the
+  [language reference](docs/language.md).
+- **Core library:** `cond`, `and`, `or`, `loop`, `try`, `->`, `import` and the
+  everyday functions, written in tau-lisp itself in
+  [`lib/core.tl`](lib/core.tl). `format` and `print` are built in.
+- **Modules:** these ship with the interpreter and load with `import`. See the
+  [library reference](docs/libraries.md).
+
+  | Module | Contents |
+  |---|---|
+  | `seq` | `sort`, `group-by`, `take`, `zip`, `distinct`, and other sequence functions |
+  | `string` | `split`, `strip`, `replace`, `join`, `substring`, ... |
+  | `io` | files, devices and pipes as text or byte streams; `with-open`, `with-process` |
+  | `regex` | POSIX extended regular expressions |
+  | `random` | pseudo-random numbers, `choice`, `shuffle` |
+  | `time` | wall-clock and monotonic time, `sleep` |
+  | `test` | `deftest`, `check`, `run-tests` |
 
 ## Examples
 
-Browse the [example index](examples/README.md). Most files run independently
-with `./tau examples/name.tl`; `stats.tl` supports `modules.tl`.
+The [example index](examples/README.md) lists short programs on matching,
+macros, modules, strings and I/O. It also includes a natural-deduction prover
+(`examples/prover.tl`). Run any of them with `./tau examples/name.tl`.
 
-## Documentation
+## Repository layout
 
-- [Language reference](docs/language.md)
-- [Standard library reference](docs/libraries.md)
-- [Runtime and implementation notes](docs/runtime.md)
+| Path | Contents |
+|---|---|
+| `src/` | the interpreter: reader, evaluator, printer, hash tries, primitives |
+| `lib/` | the core library and the built-in modules, compiled into `./tau` |
+| `docs/` | the language, library and runtime references |
+| `examples/` | example programs |
+| `tests/`, `bench/` | the test suites and the benchmarks |
+
+How the interpreter represents values, environments, vectors and hash tries is
+described in the [runtime notes](docs/runtime.md).
