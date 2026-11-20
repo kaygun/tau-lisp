@@ -1,6 +1,7 @@
 /* tau-lisp: a small, immutable-by-default Lisp-1.
  *
- * Inspired by sectorlisp's eval/apply core, extended with:
+ * A new implementation of the eval/apply core of McCarthy's 1960 paper,
+ * "Recursive Functions of Symbolic Expressions", extended with:
  *   - pattern-matching let / lambda parameters / match / loop
  *   - literals: '(list) `(quasi) [vector] #{set} {hash map}, ints and floats
  *

@@ -1,7 +1,8 @@
 # tau-lisp
 
-A small, immutable-by-default Lisp-1 written in C11, inspired by
-[sectorlisp](https://github.com/jart/sectorlisp)'s eval/apply core.
+A small, immutable-by-default Lisp-1 written in C11: a new implementation of
+the eval/apply core from John McCarthy's original paper, "Recursive Functions
+of Symbolic Expressions and Their Computation by Machine" (1960).
 
 ```lisp
 (defun area (shape)
