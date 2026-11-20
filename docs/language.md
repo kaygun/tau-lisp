@@ -129,8 +129,6 @@ There are 12 special forms; everything else is a function or a macro.
 | `(lambda ...)`, `(macro ...)` | function and macro values |
 | `(recur e ...)` | re-enter the enclosing function with new arguments |
 | `(def name expr)` | top-level definition |
-| `(closure [name] ((pat expr) ...))` | create a named closure |
-| `(with-closure C body...)` | evaluate `body` with `C` supplying free names |
 
 These core-library macros look like special forms:
 
@@ -193,7 +191,7 @@ to the next clause. A `:when` guard runs with the clause's bindings in scope:
 
 Set patterns are not supported.
 
-## Scope and named closures
+## Scope
 
 **Scope is lexical.** A function sees its parameters and the variables in
 scope where it was written (or created, for a `lambda`), as in Scheme or
@@ -206,53 +204,9 @@ it, and a returned lambda keeps the variables it was created with:
 (map (adder 10) [1 2])              ; [11 12]
 ```
 
-**Named closures supply the free names.** A name that a function leaves free
-(not bound lexically) is looked up in the *current closure*, set at the call
-site with `with-closure`, and then among the top-level definitions:
-
-```lisp
-(defun scaled (v) (* v factor))     ; factor is free
-
-(def factor 100)
-(scaled 2)                          ; 200  (top-level factor)
-(let ((factor 3)) (scaled 2))       ; 200  (the caller's local is not seen)
-
-(closure tripler ((factor 3)))
-(closure tenx ((factor 10) (offset 1)))
-(with-closure tripler (scaled 2))                ; 6
-(with-closure tenx (+ offset (scaled 2)))        ; 21: the body's free names too
-(with-closure tenx (map scaled [1 2]))           ; [10 20]: also through map
-
-(defun needs-y () (+ y 1))
-(with-closure tripler (needs-y))    ; error: unbound symbol: y
-```
-
-So the lookup order for a name is: **lexical bindings, then the current
-closure, then the top-level definitions.** A function's own lexical bindings
-win over the closure:
-
-```lisp
-(defun pricer (rate) (lambda (amount) (* amount (+ 1 rate))))
-(def us-price (pricer 0))
-(with-closure (closure ((rate 5))) (us-price 100))   ; 100: rate is lexical
-```
-
-The current closure applies for the dynamic extent of the `with-closure`
-body, including every function called from it; when the body finishes, or an
-error leaves it, the previous closure is restored.
-
-Closures are values:
-
-| Function | Description |
-|---|---|
-| `(closure name ((pat expr) ...))` | define a named closure (bindings are patterns) |
-| `(closure ((pat expr) ...))` | anonymous closure |
-| `(extend-closure C {:sym val ...})` | a new closure with extra or overriding bindings |
-| `(closure->map C)` | the closure's visible bindings as a map (an overridden binding appears once, with its newest value) |
-
-```lisp
-(with-closure (extend-closure tenx {:factor 7}) (scaled 2))   ; 14
-```
+Names not bound in a function's lexical environment are resolved through their
+top-level definitions. The caller's local variables are not visible to the
+function.
 
 ## Tail calls and `loop` / `recur`
 
@@ -279,12 +233,12 @@ surrounding scope (not seeing the patterns before them):
   (if (= xs nil) (+ sum x) (recur xs (+ sum x))))           ; 10
 ```
 
-A `recur` that is not in tail position is an error. Inside `with-closure`,
-`recur` still restarts the enclosing function.
+A `recur` that is not in tail position is an error.
 
 ## Numbers
 
 Arithmetic stays in integers until a float is involved.
+Integer arithmetic that exceeds the machine integer range raises an error.
 
 | Function | Notes |
 |---|---|
@@ -310,7 +264,7 @@ Arithmetic stays in integers until a float is involved.
 - Type predicates: `number?`, `string?`, `symbol?`, `list?` (a non-empty
   list; `nil` is not one), `vector?`, `set?`, `map?`, `fn?`
 - `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
-  :vector :set :map :fn :closure :macro`.
+  :vector :set :map :fn :macro`.
 
 ## Collections
 
@@ -396,8 +350,8 @@ A module is a file of definitions. `import` loads it and binds its names:
   script being run, then the current directory, then each directory in
   `$TAU_PATH` (colon-separated). A module is loaded once, however often it's
   imported.
-- **What a module defines.** Its top-level `def`, `defun`, `defmacro`, and
-  `closure` names. They're stored as `m/name`, and every use of them in the
+- **What a module defines.** Its top-level `def`, `defun`, and `defmacro`
+  names. They're stored as `m/name`, and every use of them in the
   module's code is renamed accordingly before the code runs. Quoted data is not
   renamed. As a result:
   - helpers stay private: a module's `sum` doesn't clash with yours unless you

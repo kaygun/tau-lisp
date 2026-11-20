@@ -10,8 +10,4 @@
     (if (= n 0) nil
         (get (if (vector? c) c (seq c)) (random-int n)))))
 
-(defun shuffle (c)
-  (loop ((v (into [] c)) (i (count c)))
-    (if (<= i 1) v
-        (let ((j (random-int i)) (a (get v (- i 1))) (b (get v j)))
-          (recur (assoc (assoc v j a) (- i 1) b) (dec i))))))
+(def shuffle %random-shuffle)                         ; a shuffled vector of elements

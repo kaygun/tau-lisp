@@ -100,7 +100,7 @@ void init_symbols(void) {
   static const struct { const char *name; int form; } forms[] = {
     {"quote", F_QUOTE}, {"quasiquote", F_QQ}, {"if", F_IF}, {"do", F_DO}, {"let", F_LET},
     {"lambda", F_LAMBDA},
-    {"macro", F_MACRO}, {"def", F_DEF}, {"closure", F_CLOSURE}, {"with-closure", F_WITH},
+    {"macro", F_MACRO}, {"def", F_DEF},
     {"recur", F_RECUR}, {"match", F_MATCH},
   };
   for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) intern(forms[i].name)->sym.form = forms[i].form;
@@ -111,7 +111,7 @@ void init_symbols(void) {
 }
 
 static const char *tnames[] = {"nil", "bool", "int", "float", "symbol", "string", "list",
-                               "vector", "set", "map", "fn", "fn", "closure", "macro",
+                               "vector", "set", "map", "fn", "fn", "macro",
                                "recur", "node", "stream"};
 const char *tname(V *x) { return tnames[x->t]; }
 V *type_kw(V *x) {
@@ -124,14 +124,6 @@ V *type_kw(V *x) {
   return kw[x->t];
 }
 const char *name_of(V *sym) { return sym != NIL ? sym->sym.name : "anonymous"; }
-
-/* the innermost binding of each name in a closure, as a map */
-V *closure_map(V *c) {
-  V *m = coll(T_MAP, 0);
-  for (V *e = c->clo.env; e != NIL; e = cdr(e))
-    if (!hm_find(m, car(car(e)))) m = map_put(m, car(car(e)), cdr(car(e)));
-  return m;
-}
 
 /* ---------- equality (structural; 1 and 1.0 are different values) ---------- */
 int equal(V *a, V *b) {

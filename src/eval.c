@@ -2,9 +2,7 @@
  *
  * Scope is lexical: environments are alists ((sym . val) ...), and a function
  * keeps the environment it was created in. A name a function leaves free is
- * looked up in the current closure, set by (with-closure C body...), and then
- * in the global definition stored on the symbol. So a function's own lexical
- * bindings win over the closure, and the closure supplies the rest.
+ * looked up in the global definition stored on the symbol.
  *
  * Every tail position loops (goto tail) instead of recursing, and (recur ...)
  * re-enters the function this eval invocation is running. */
@@ -13,17 +11,14 @@
 #include <string.h>
 
 /* ---------- environments ---------- */
-V *cur_clo = NIL; /* the bindings of the current closure (with-closure) */
-
 static V *lookup(V *s, V *env) {
-  for (int scope = 0; scope < 2; scope++, env = cur_clo) /* lexical, then the closure */
-    for (; env != NIL; env = cdr(env))
-      if (car(car(env)) == s) return cdr(car(env));
+  for (; env != NIL; env = cdr(env))
+    if (car(car(env)) == s) return cdr(car(env));
   if (s->sym.gval) return s->sym.gval;
   die("unbound symbol: %s", s->sym.name);
 }
 
-V *bind(V *s, V *val, V *env) { return cons(cons(s, val), env); }
+static V *bind(V *s, V *val, V *env) { return cons(cons(s, val), env); }
 
 /* ---------- pattern matching ----------
  * Patterns: _  sym  literal  :keyword  'quoted  (p ... & rest)  (p . rest)
@@ -248,24 +243,6 @@ tail:
     if (t->sym.form) die("def: %s is a special form and cannot be redefined", t->sym.name);
     t->sym.gval = eval(car(cdr(a)), env);
     return t;
-  }
-  case F_CLOSURE: { /* (closure [name] ((pat expr) ...)) */
-    V *name = NIL;
-    if (car(a)->t == T_SYM) { name = car(a); a = cdr(a); }
-    V *c = mk(T_CLO);
-    c->clo.name = name;
-    c->clo.env = let_bindings(car(a), NIL);
-    if (name != NIL) name->sym.gval = c;
-    return c;
-  }
-  case F_WITH: { /* (with-closure C body...) : C supplies free names, during body */
-    V *c = eval(car(a), env), *outer = cur_clo;
-    if (c->t != T_CLO) die("with-closure: %s is not a closure", tname(c));
-    cur_clo = c->clo.env;
-    V *r = eval_body(cdr(a), env);
-    cur_clo = outer;
-    if (r->t == T_RECUR && self) { env = enter(self, r->c.a); TAIL_BODY(self->fn.body); }
-    return r;
   }
   case F_RECUR: {
     V *vals = evlis(a, env);

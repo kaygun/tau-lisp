@@ -19,8 +19,7 @@ Values that have no literal syntax print in angle brackets: `#<fn name>` for
 functions, built-in or not (`#<fn anonymous>` for an unnamed one; a module
 function that is an alias of a primitive prints with the primitive's name,
 e.g. `string/split` as `#<fn %str-split>`),
-`#<macro name>`, `#<closure name {binding value ...}>`, which shows the
-closure's visible bindings, as `closure->map` returns them, and
+`#<macro name>`, and
 `#<stream name>` or `#<binary-stream name>`, followed by `closed` once closed.
 
 ## Errors
@@ -48,9 +47,7 @@ stops with exit status 1.
 - **Values** are tagged structs managed by the Boehm GC.
 - **Environments** are association lists of `(symbol . value)` pairs. A
   function value holds the environment it was created in; a call binds the
-  parameters on top of it. The current closure is a separate list, consulted
-  after the lexical environment, and global definitions are stored on the
-  symbols themselves.
+  parameters on top of it. Global definitions are stored on the symbols.
 - **Vectors** are arrays whose buffer is shared between versions. Each value
   records its own length, and the buffer records how much of it is filled. If a
   value ends exactly where the filled part ends, adding an element writes into
@@ -92,7 +89,7 @@ stops with exit status 1.
   | `eval.c` | environments, patterns, quasiquote, special forms, macro expansion, holes, `recur`, eval/apply |
   | `prim_num.c` | numbers |
   | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl`, `compare`, sorting |
-  | `prim_misc.c` | equality, types, output, errors (`%try`, `throw`, `%unwind-protect`), closures, `apply` |
+  | `prim_misc.c` | equality, types, output, errors (`%try`, `throw`, `%unwind-protect`), `apply` |
   | `prim_io.c` | streams over files, devices and processes |
   | `prim_str.c` | `format`, and string functions for the `string` module |
   | `prim_system.c` | POSIX time, pseudo-random, and regular-expression primitives |

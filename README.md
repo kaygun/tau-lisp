@@ -5,8 +5,7 @@ A small, immutable-by-default Lisp-1 written in C11. It was inspired by
 
 - pattern matching in `let`, `loop`, function parameters, and `match`
 - literals for vectors `[...]`, sets `#{...}`, and hash maps `{...}`
-- lexical scope plus **named closures**: names a function leaves free are
-  supplied at the call site with `with-closure`
+- lexical scope with lambdas that capture their creation environment
 - tail-call elimination and Clojure-style `loop` / `recur`
 - **holes** for partial application, `(map (+ 10 _) xs)`, and a hole-based
   threading macro `->`

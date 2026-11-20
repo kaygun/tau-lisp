@@ -41,9 +41,11 @@
 ; ---------- combining ----------
 (defun concat (& cs) (foldr (lambda (c acc) (foldr cons acc c)) nil cs)) ; a list
 (defun mapcat (f & cs) (apply concat (seq (apply map f cs))))
-(defun flatten (c)                                       ; nested lists and vectors, as one list
-  (foldr (lambda (x acc) (if (or (list? x) (vector? x)) (concat (flatten x) acc) (cons x acc)))
-         nil c))
+(defun %flatten-into (c acc)
+  (foldr (lambda (x tail)
+           (if (or (list? x) (vector? x)) (%flatten-into x tail) (cons x tail)))
+         acc c))
+(defun flatten (c) (%flatten-into c nil))            ; nested lists and vectors, as one list
 (defun zip (& cs) (seq (apply map vector cs)))           ; a list of vectors
 (defun repeat (n x) (map (lambda (_) x) (range n)))
 

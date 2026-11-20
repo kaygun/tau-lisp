@@ -10,8 +10,7 @@
 (print 1.5 -0.25 2.0 1e3 (/ 1 3) (sqrt 2) pi (float 7))
 (def lx 5)
 (print [1 2] [1 lx] [1 [lx]] {:a 1} {:a lx} #{:k "s" 1.5} #{'a} [nil t] `[1 ,lx] `{:k ,lx})
-(closure tenx ((factor 10) (offset 1)))
-(print tenx (extend-closure tenx {:factor 7}) + map (lambda (x) x) when)
+(print + map (lambda (x) x) when)
 (print (format "~s ~a" "q" "q") (str "a" 1 [2] :k))
 
 ; --- modules
@@ -49,8 +48,7 @@
 (print (try (with-open ((s "build/io-test.txt")) (def io-held s) (error "io test error"))
             (catch e [e io-held])))
 
-; last: an uncaught error stops the script (y is missing from the closure)
-(closure tripler ((factor 3)))
+; last: an uncaught error stops the script
 (defun needs-y () (+ y 1))
-(with-closure tripler (needs-y))
+(needs-y)
 (print "not reached")

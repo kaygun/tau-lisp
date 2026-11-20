@@ -13,13 +13,25 @@ PRIM(p_random) {
   (void)a;
   return flt((double)random() / 2147483648.0);
 }
-PRIM(p_random_int) {
-  long n = iarg(&a, "%random-int");
-  if (n <= 0 || n > 2147483647L) die("random-int: bound must be from 1 to 2147483647");
-  /* Rejection avoids modulo bias over the 31-bit random() range. */
+static long random_below(long n) {
+  if (n <= 0 || n > 2147483647L) die("random: bound must be from 1 to 2147483647");
+  /* Rejection avoids modulo bias over random()'s 31-bit range. */
   long limit = 2147483648L - (2147483648L % n), r;
   do r = random(); while (r >= limit);
-  return num(r % n);
+  return r % n;
+}
+PRIM(p_random_int) {
+  long n = iarg(&a, "%random-int");
+  return num(random_below(n));
+}
+PRIM(p_random_shuffle) { /* Fisher-Yates, into a fresh vector */
+  V *c = arg(&a, "%random-shuffle");
+  V *v = c->t == T_VEC ? vcopy(c, c->vec.n) : from_list(T_VEC, seq(c));
+  for (int i = v->vec.n; i > 1; i--) {
+    long j = random_below(i);
+    V *tmp = v->vec.e[i - 1]; v->vec.e[i - 1] = v->vec.e[j]; v->vec.e[j] = tmp;
+  }
+  return v;
 }
 PRIM(p_random_seed) {
   srandom((unsigned int)iarg(&a, "%random-seed"));
@@ -130,6 +142,7 @@ PRIM(p_regex_replace) {
 
 void init_prim_system(void) {
   defprim("%random", p_random); defprim("%random-int", p_random_int); defprim("%random-seed", p_random_seed);
+  defprim("%random-shuffle", p_random_shuffle);
   defprim("%time-now", p_time_now); defprim("%time-monotonic", p_time_monotonic); defprim("%time-sleep", p_time_sleep);
   defprim("%regex-find", p_regex_find); defprim("%regex-matches?", p_regex_matches); defprim("%regex-replace", p_regex_replace);
   struct timespec seed;

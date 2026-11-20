@@ -3,8 +3,6 @@
  * Inspired by sectorlisp's eval/apply core, extended with:
  *   - pattern-matching let / lambda parameters / match / loop
  *   - literals: '(list) `(quasi) [vector] #{set} {hash map}, ints and floats
- *   - named closures: functions capture nothing; a call runs in the caller's
- *     environment, and (with-closure C body...) runs body in closure C.
  *
  * Module map:
  *   value.c      objects, symbols, errors, equality, persistent vectors
@@ -14,9 +12,10 @@
  *   eval.c       environments, patterns, quasiquote, eval/apply, loop/recur
  *   prim_num.c   numbers (ints and floats)
  *   prim_coll.c  lists, vectors, sets, maps, range, map/filter/foldl
- *   prim_misc.c  equality, types, output, strings, errors, closures, apply
+ *   prim_misc.c  equality, types, output, str, errors, apply
  *   prim_io.c    streams (files, devices, processes)
  *   prim_str.c   string functions for the string module
+ *   prim_system.c  random numbers, time and regexes for their modules
  *   main.c       driver, load, the core library
  *   ../lib/core.tl  the core library, in tau-lisp (macros, small functions)
  *   ../lib/NAME.tl   built-in modules such as io, compiled in like core.tl
@@ -40,7 +39,7 @@ typedef struct V V;
 typedef V *(*Prim)(V *args);
 
 enum { T_NIL, T_TRUE, T_INT, T_FLT, T_SYM, T_STR, T_CONS, T_VEC, T_SET, T_MAP,
-       T_FN, T_PRIM, T_CLO, T_MAC, T_RECUR, T_NODE, T_STREAM };
+       T_FN, T_PRIM, T_MAC, T_RECUR, T_NODE, T_STREAM };
 
 struct V {
   int t;
@@ -64,7 +63,6 @@ struct V {
     struct { FILE *f, *err; const char *name; int pid; short status, binary; } io;
     struct { V *name, *params, *body, *env; } fn; /* env: where it was created */
     struct { const char *name; Prim f; } prim;
-    struct { V *name, *env; } clo; /* env: alist of (sym . val) */
   };
 };
 
@@ -80,7 +78,7 @@ static inline V *boolv(int b) { return b ? TRUE : NIL; }
 
 /* special forms, dispatched by sym.form */
 enum { F_NONE, F_QUOTE, F_QQ, F_IF, F_DO, F_LET, F_LAMBDA, F_MACRO, F_DEF,
-       F_CLOSURE, F_WITH, F_RECUR, F_MATCH };
+       F_RECUR, F_MATCH };
 
 /* symbols the reader, printer and evaluator compare against */
 extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_do;
@@ -113,8 +111,7 @@ V *from_list(int t, V *list);     /* collection of type t from a list (else the 
 V *map_from_flat(V *kvs);         /* map from a list k1 v1 k2 v2 ... */
 const char *tname(V *x);
 V *type_kw(V *x);                 /* :int, :list, ... (what (type x) returns) */
-const char *name_of(V *sym);      /* a function/closure name symbol, or "anonymous" */
-V *closure_map(V *c);             /* a closure's visible bindings as a map */
+const char *name_of(V *sym);      /* a function name symbol, or "anonymous" */
 void defprim(const char *name, Prim f);
 
 /* hamt.c: maps and sets (a set stores each element as its own value) */
@@ -135,11 +132,9 @@ extern V *eof_marker;
 V *read1(Rd *r);
 
 /* eval.c */
-extern V *cur_clo;                 /* the current closure's bindings (with-closure) */
 V *eval(V *x, V *env);
 V *eval_copy(V *form);             /* eval a copy, at top level: the form is unchanged */
 V *apply(V *f, V *args);
-V *bind(V *s, V *val, V *env);
 
 /* primitives: PRIM(p_foo) { ... } defines one, with its argument list a */
 #define PRIM(name) static V *name(__attribute__((unused)) V *a)

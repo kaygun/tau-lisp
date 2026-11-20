@@ -3,6 +3,7 @@
  * lib/core.tl. */
 #include "tau.h"
 
+#include <limits.h>
 #include <string.h>
 #include <math.h>
 #include <stdlib.h>
@@ -22,7 +23,11 @@ PRIM(p_range) { /* (range end) | (range start end [step]) */
   if (a != NIL) { lo = hi; hi = iarg(&a, "range"); if (a != NIL) step = iarg(&a, "range"); }
   if (step == 0) die("range: step must not be zero");
   V *head = NIL, **t = &head;
-  for (long i = lo; step > 0 ? i < hi : i > hi; i += step) t = push(t, num(i));
+  for (long i = lo; step > 0 ? i < hi : i > hi;) {
+    t = push(t, num(i));
+    if ((step > 0 && i > LONG_MAX - step) || (step < 0 && i < LONG_MIN - step)) break;
+    i += step;
+  }
   return head;
 }
 
@@ -131,12 +136,24 @@ static int compare(V *x, V *y) {
   switch (x->t) {
   case T_STR: return cmp_int(strcmp(x->str, y->str), 0);
   case T_SYM: return cmp_int(strcmp(x->sym.name, y->sym.name), 0);
-  case T_CONS: case T_VEC:
-    for (V *l = seq(x), *m = seq(y);; l = cdr(l), m = cdr(m)) {
-      if (!iscons(l) || !iscons(m)) return iscons(l) - iscons(m);
-      int c = compare(car(l), car(m));
+  case T_CONS: {
+    V *a = x, *b = y;
+    while (iscons(a) && iscons(b)) {
+      int c = compare(car(a), car(b));
+      if (c) return c;
+      a = cdr(a); b = cdr(b);
+    }
+    if (iscons(a) || iscons(b)) return iscons(a) - iscons(b);
+    return compare(a, b); /* dotted tails are values too */
+  }
+  case T_VEC: {
+    int n = x->vec.n < y->vec.n ? x->vec.n : y->vec.n;
+    for (int i = 0; i < n; i++) {
+      int c = compare(x->vec.e[i], y->vec.e[i]);
       if (c) return c;
     }
+    return cmp_int(x->vec.n, y->vec.n);
+  }
   case T_SET: {
     if (equal(x, y)) return 0;
     size_t n = (size_t)x->vec.n, m = (size_t)y->vec.n;

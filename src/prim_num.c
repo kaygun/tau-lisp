@@ -3,6 +3,7 @@
  * the division is exact, otherwise a float; quot/mod are integer division. */
 #include "tau.h"
 
+#include <limits.h>
 #include <math.h>
 
 static V *narg(V **a, const char *who) {
@@ -16,12 +17,20 @@ enum { ADD, SUB, MUL, DIV };
 static V *arith(int op, V *x, V *y) {
   if (x->t == T_INT && y->t == T_INT) {
     long p = x->i, q = y->i;
+    long z;
     switch (op) {
-    case ADD: return num(p + q);
-    case SUB: return num(p - q);
-    case MUL: return num(p * q);
+    case ADD:
+      if (__builtin_add_overflow(p, q, &z)) die("integer overflow in +");
+      return num(z);
+    case SUB:
+      if (__builtin_sub_overflow(p, q, &z)) die("integer overflow in -");
+      return num(z);
+    case MUL:
+      if (__builtin_mul_overflow(p, q, &z)) die("integer overflow in *");
+      return num(z);
     }
     if (q == 0) die("division by zero");
+    if (p == LONG_MIN && q == -1) die("integer overflow in /");
     return p % q == 0 ? num(p / q) : flt((double)p / (double)q);
   }
   double p = dbl(x), q = dbl(y);
@@ -48,19 +57,23 @@ PRIM(p_div) { return fold(a, DIV, "/"); }
 PRIM(p_quot) {
   long x = iarg(&a, "quot"), y = iarg(&a, "quot");
   if (!y) die("division by zero");
+  if (x == LONG_MIN && y == -1) die("integer overflow in quot");
   return num(x / y);
 }
 PRIM(p_mod) {
   V *x = narg(&a, "mod"), *y = narg(&a, "mod");
   if (x->t != T_INT || y->t != T_INT) return flt(fmod(dbl(x), dbl(y)));
   if (!y->i) die("division by zero");
+  if (x->i == LONG_MIN && y->i == -1) return num(0);
   return num(x->i % y->i);
 }
 
 /* numeric comparison chains: (< 1 2 3), mixing ints and floats freely */
 static int cmp(V *x, V *y) {
   if (x->t == T_INT && y->t == T_INT) return (x->i > y->i) - (x->i < y->i);
-  double p = dbl(x), q = dbl(y);
+  long double p = x->t == T_INT ? (long double)x->i : (long double)x->d;
+  long double q = y->t == T_INT ? (long double)y->i : (long double)y->d;
+  if (isnan(p) || isnan(q)) return 2; /* unordered: every relational chain fails */
   return (p > q) - (p < q);
 }
 static V *chain(V *a, const char *who, int lo, int hi) { /* each cmp must be in [lo, hi] */
@@ -82,7 +95,11 @@ PRIM(p_numeq) { return chain(a, "==", 0, 0); }
 /* conversions and rounding: ints pass through unchanged */
 static V *to_int(V *a, double (*fn)(double), const char *who) {
   V *x = narg(&a, who);
-  return x->t == T_INT ? x : num((long)fn(x->d));
+  if (x->t == T_INT) return x;
+  double d = fn(x->d);
+  if (!isfinite(d) || d < (double)LONG_MIN || d >= -(double)LONG_MIN)
+    die("%s: result is outside the integer range", who);
+  return num((long)d);
 }
 PRIM(p_int) { return to_int(a, trunc, "int"); }
 PRIM(p_floor) { return to_int(a, floor, "floor"); }
@@ -103,7 +120,18 @@ PRIM(p_pow) {
   V *x = narg(&a, "pow"), *y = narg(&a, "pow");
   if (x->t != T_INT || y->t != T_INT || y->i < 0) return flt(pow(dbl(x), dbl(y)));
   long r = 1, b = x->i; /* exact integer power */
-  for (long e = y->i; e; e >>= 1, b *= b) if (e & 1) r *= b;
+  for (long e = y->i; e; e >>= 1) {
+    if (e & 1) {
+      long next;
+      if (__builtin_mul_overflow(r, b, &next)) die("integer overflow in pow");
+      r = next;
+    }
+    if (e > 1) {
+      long next;
+      if (__builtin_mul_overflow(b, b, &next)) die("integer overflow in pow");
+      b = next;
+    }
+  }
   return num(r);
 }
 

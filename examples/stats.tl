@@ -1,5 +1,5 @@
 ; A module used by modules.tl. It reuses seq/sum as a private import.
-(import (sum total :from seq))
+(import ((sum total) :from seq))
 (defun mean (xs) (/ (total xs) (count xs)))
 (defun variance (xs)
   (let ((m (mean xs)))

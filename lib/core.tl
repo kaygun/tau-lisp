@@ -106,7 +106,7 @@
 ;   (* :from m)                bind every name m defines
 ; Module m is a built-in module (lib/m.tl, compiled in), or else the file m.tl
 ; (geo.shapes is geo/shapes.tl) in the script's directory, the current
-; directory, or a directory on $TAU_PATH. It is loaded once. Its top-level names (def, defun, defmacro, closure) are stored as m/name:
+; directory, or a directory on $TAU_PATH. It is loaded once. Its top-level names (def, defun, defmacro) are stored as m/name:
 ; every use of them in the module's code, except in quoted data, is renamed
 ; before the code runs. So helpers stay private to the module, and macro
 ; templates refer to the module's own functions wherever they expand. Imports
@@ -118,7 +118,7 @@
 (defun %import-form? (%f) (%clause? %f 'import))
 (defun %def-name (%f)                       ; the name a top-level form defines, or nil
   (match %f
-    ((%head %name & _) :when (and (contains? #{'def 'defun 'defmacro 'closure} %head)
+    ((%head %name & _) :when (and (contains? #{'def 'defun 'defmacro} %head)
                                   (symbol? %name)) %name)
     (_ nil)))
 
