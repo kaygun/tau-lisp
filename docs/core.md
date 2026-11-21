@@ -12,7 +12,7 @@ Integer arithmetic that exceeds the machine integer range raises an error.
 | Function | Notes |
 |---|---|
 | `+ - * /` | variadic. `(- x)` negates. `/` returns an int when the division is exact, otherwise a float: `(/ 6 3)` gives `2`, `(/ 1 2)` gives `0.5` |
-| `quot`, `mod` | `quot` is the integer quotient, rounded toward zero. `(mod x y)` is never negative: it lies in `[0, abs(y))`, so `(mod -1 3)` gives `2`. `mod` also works on floats |
+| `quot`, `mod` | `(mod x y)` is never negative: it lies in `[0, abs(y))`, so `(mod -1 3)` gives `2`. `quot` is the matching integer quotient, so `x` = `y * (quot x y) + (mod x y)`: `(quot -1 3)` gives `-1`. For a positive `y` this is floor division. `mod` also works on floats |
 | `< > <= >=` | numeric comparison chains; ints and floats mix freely |
 | `==` | numeric equality: `(== 1 1.0)` is `t` |
 | `float`, `int` | convert (`int` truncates toward zero) |

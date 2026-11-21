@@ -58,7 +58,9 @@ PRIM(p_quot) {
   long x = iarg(&a, "quot"), y = iarg(&a, "quot");
   if (!y) die("division by zero");
   if (x == LONG_MIN && y == -1) die("integer overflow in quot");
-  return num(x / y);
+  /* pairs with mod: x = y * (quot x y) + (mod x y), with mod non-negative */
+  long q = x / y;
+  return num(x % y >= 0 ? q : y > 0 ? q - 1 : q + 1);
 }
 PRIM(p_mod) {
   V *x = narg(&a, "mod"), *y = narg(&a, "mod");
