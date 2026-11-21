@@ -98,10 +98,11 @@ The [example index](examples/README.md) groups the programs as follows:
 - a language tour: matching, macros, modules and backtracking
 - the libraries and I/O
 - graph algorithms: connected components, simple paths, maximal cliques,
-  spanning forests, maximum flow and minimum cut
+  spanning forests, maximum flow, minimum cut and planarity
 - number theory and combinatorics: the Möbius function, points on elliptic
   curves, graph counting with Burnside's lemma, necklaces and bracelets by
-  Pólya counting, partition numbers, and chromatic polynomials
+  Pólya counting, partition numbers, chromatic polynomials, primality tests,
+  Latin squares and De Bruijn sequences
 - a natural-deduction prover
 
 Run any of them with `./tau examples/name.tl`.
