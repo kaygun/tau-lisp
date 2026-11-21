@@ -5,14 +5,15 @@ How the interpreter is put together. Memory is managed by the Boehm GC.
 ## The core library
 
 Part of the language is written in tau-lisp itself, in `lib/core.tl`: the
-macros `defmacro`, `defun`, `cond`, `and`, `or`, `loop`, `when`, `unless`,
+macros `defmacro`, `defun`, `defun-mem`, `cond`, `and`, `or`, `loop`, `when`, `unless`,
 `->`, `try` and `import`, and the functions `not`, the type predicates,
-`atom?`, `list`, `identity`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
+`atom?`, `list`, `identity`, `memoize`, `inc`, `dec`, `abs`, `reverse`, `foldr`, `into`,
 `vector`, `hash-set`, `hash-map`, `keys` and `vals`. Functions that do a lot of
 work per call (`map`, `filter`, `foldl`, `range`, `apply`, `format`) stay in
 C. `import` and `try` sit on small C primitives: `read-file`, `eval`,
 `symbol` and the module search for `import`, `%try` and `%unwind-protect` for
-`try`.
+`try`. `memoize` keeps its cache in a box (`%box`, `%unbox`, `%box-set!`), a
+mutable cell that only the memoized function can reach.
 
 The built-in modules are the other files in `lib/`. They are written in
 tau-lisp too, and call C primitives for system operations.
@@ -61,9 +62,9 @@ to `lib/` adds a built-in module.
 | `print.c` | printer |
 | `read.c` | reader |
 | `eval.c` | environments, patterns, quasiquote, special forms, macro expansion, holes, `recur`, eval/apply |
-| `prim_num.c` | numbers |
+| `prim_num.c` | numbers, and `%mod-mul` / `%mod-exp` for the `math` module |
 | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl`, `compare`, sorting |
-| `prim_misc.c` | equality, types, output, errors (`%try`, `throw`, `%unwind-protect`), `apply` |
+| `prim_misc.c` | equality, types, output, errors (`%try`, `throw`, `%unwind-protect`), `apply`, boxes for `memoize` |
 | `prim_io.c` | streams over files, devices and processes |
 | `prim_str.c` | `format`, and string functions for the `string` module |
 | `prim_system.c` | POSIX time, pseudo-random, and regular-expression primitives |
@@ -72,6 +73,7 @@ to `lib/` adds a built-in module.
 | `../lib/io.tl` | the built-in `io` module |
 | `../lib/string.tl` | the built-in `string` module |
 | `../lib/seq.tl`, `../lib/test.tl` | the built-in `seq` and `test` modules |
+| `../lib/set.tl`, `../lib/math.tl` | the built-in `set` and `math` modules |
 | `../lib/random.tl`, `../lib/time.tl`, `../lib/regex.tl` | pseudo-random, time, and regular-expression modules |
 
 ## Benchmarks

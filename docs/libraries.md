@@ -8,6 +8,8 @@ These modules are compiled into the interpreter and loaded with `import`
 |---|---|
 | [`string`](#the-string-module) | splitting, stripping, searching and replacing in strings |
 | [`seq`](#the-seq-module) | sorting, grouping, slicing and combining sequences |
+| [`set`](#the-set-module) | set algebra, power sets, subsets and products |
+| [`math`](#the-math-module) | divisibility, modular arithmetic, binomials, primes |
 | [`io`](#the-io-module) | files, devices, pipes and processes as streams |
 | [`regex`](#the-regex-module) | POSIX extended regular expressions |
 | [`random`](#the-random-module) | pseudo-random numbers and choices |
@@ -60,6 +62,54 @@ otherwise.
 The default order is that of `(compare a b)`, a core function returning -1, 0,
 or 1: numbers by value, strings and symbols alphabetically, lists, vectors,
 sets and maps by their contents, and values of different kinds by kind.
+
+## The `set` module
+
+Arguments can be any collections; results are sets.
+
+| Function | Description |
+|---|---|
+| `(union c ...)`, `(intersection c c ...)`, `(difference c c ...)` | `difference` removes the later collections from the first |
+| `(symmetric-difference a b)` | the elements in exactly one of `a` and `b` |
+| `(subset? a b)`, `(superset? a b)`, `(disjoint? a b)` | tests |
+| `(power-set c)`, `(subsets c k)` | all subsets; the subsets with `k` elements |
+| `(product c ...)` | the set of vectors `[x1 x2 ...]` with `xi` from the i-th collection |
+| `(partition-by f c)` | a map from each `(f x)` to the set of those `x` |
+
+```lisp
+(set/intersection #{1 2 3} [2 3 4])            ; #{2 3}
+(set/subsets [1 2 3] 2)                        ; #{#{1 2} #{1 3} #{2 3}}
+(set/product [0 1] [:a])                       ; #{[0 :a] [1 :a]}
+```
+
+## The `math` module
+
+Integer functions, on 64-bit integers; a result that does not fit raises an
+error. `mod-mul` and `mod-exp` compute with wider intermediates, so they work
+for any positive 64-bit modulus. Results mod `m` lie in `[0, m)`.
+
+| Function | Description |
+|---|---|
+| `zero? pos? neg? even? odd?` | tests |
+| `(min x ...)`, `(max x ...)` | of numbers (`seq/min` and `seq/max` take one collection) |
+| `(gcd n ...)`, `(lcm n ...)` | non-negative; `(gcd)` is 0, `(lcm)` is 1 |
+| `(ext-gcd a b)` | `[g x y]` with `g = gcd(a, b) = a x + b y` |
+| `(mod-mul a b m)`, `(mod-exp b e m)` | `a b mod m`; `b^e mod m` for `e >= 0` |
+| `(mod-inverse a m)` | `x` with `a x = 1 mod m`, or `nil` |
+| `(crt [r1 m1] [r2 m2] ...)` | Chinese remainder theorem: `[r m]` with `m` the lcm of the moduli, or `nil` if the congruences conflict |
+| `(factorial n)`, `(binomial n k)` | `binomial` is exact whenever the result fits |
+| `(isqrt n)` | the largest `r` with `r * r <= n` |
+| `(prime? n)` | Miller-Rabin with 12 bases: exact for every 64-bit integer |
+| `(prime-factors n)`, `(divisors n)`, `(totient n)` | factors with repetition, in order; sorted divisors; Euler's phi |
+
+```lisp
+(math/crt [2 3] [3 5] [2 7])                   ; [23 105]
+(math/binomial 60 30)                          ; 118264581564861424
+(math/prime? 9223372036854775783)              ; t: the largest prime below 2^63
+```
+
+If you import `min` and `max` from both `math` and `seq` with `(* :from ...)`,
+the later import wins; import one of them by name or use the qualified forms.
 
 ## The `io` module
 

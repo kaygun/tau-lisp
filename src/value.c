@@ -194,12 +194,12 @@ V *vec_push(V *v, V *x) {
 V *coll_get(V *c, V *k, V *dflt) {
   switch (c->t) {
   case T_VEC:
-    if (k->t != T_INT) die("get: vector index must be an integer");
+    if (k->t != T_INT) die("get: vector index must be an integer, got %s", tname(k));
     return k->i >= 0 && k->i < c->vec.n ? c->vec.e[k->i] : dflt;
   case T_MAP: { V *f = hm_find(c, k); return f ? cdr(f) : dflt; }
   case T_SET: return hm_find(c, k) ? k : dflt;
   case T_CONS: case T_NIL:
-    if (k->t != T_INT) die("get: list index must be an integer");
+    if (k->t != T_INT) die("get: list index must be an integer, got %s", tname(k));
     for (long i = k->i; iscons(c); c = cdr(c), i--) if (!i) return car(c);
     return dflt;
   }

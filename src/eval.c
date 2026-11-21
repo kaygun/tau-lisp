@@ -315,7 +315,11 @@ V *apply(V *f, V *args) {
   /* collections are callable: ([1 2 3] 0), ({:a 1} :a), (#{1} 1) */
   case T_VEC: case T_MAP: case T_SET:
     if (!iscons(args)) die("calling a collection needs a key");
-    return coll_get(f, car(args), iscons(cdr(args)) ? car(cdr(args)) : NIL);
+    if (iscons(cdr(args))) return coll_get(f, car(args), car(cdr(args)));
+    /* without a default, an index outside a vector is an error, not nil */
+    if (f->t == T_VEC && car(args)->t == T_INT && (car(args)->i < 0 || car(args)->i >= f->vec.n))
+      die("vector index %ld out of range for a vector of length %d", car(args)->i, f->vec.n);
+    return coll_get(f, car(args), NIL);
   }
   die("not a function: %s", vstr(f));
 }

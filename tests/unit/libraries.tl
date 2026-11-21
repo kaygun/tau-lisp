@@ -112,3 +112,54 @@
   (check (= (regex/replace "[0-9]+" "a12b3" "#") "a#b#"))
   (check (= (regex/replace "x*" "ab" "-") "-a-b-"))
   (check-error (regex/find "[" "x")))
+
+(deftest set-library
+  (import set)
+  (check (= (set/union #{1 2} [2 3] '(4)) #{1 2 3 4}))
+  (check (= [(set/union) (set/intersection [1 2]) (set/difference [1 1 2])] [#{} #{1 2} #{1 2}]))
+  (check (= (set/intersection #{1 2 3} [2 3 4] #{3 9}) #{3}))
+  (check (= (set/difference #{1 2 3} [1] #{3}) #{2}))
+  (check (= (set/symmetric-difference #{1 2} #{2 3}) #{1 3}))
+  (check (= [(set/subset? #{1} [1 2]) (set/subset? #{1 5} [1 2]) (set/superset? [1 2] #{})]
+            [t nil t]))
+  (check (= [(set/disjoint? #{1} #{2}) (set/disjoint? #{1} #{1})] [t nil]))
+  (check (= (set/power-set [1 2]) #{#{} #{1} #{2} #{1 2}}))
+  (check (= (count (set/power-set (range 10))) 1024))
+  (check (= (set/subsets #{1 2 3} 2) #{#{1 2} #{1 3} #{2 3}}))
+  (check (= [(set/subsets #{1} 0) (set/subsets #{1} 2) (count (set/subsets (range 10) 3))]
+            [#{#{}} #{} 120]))
+  (check (= (set/product [1 2] [:a :b]) #{[1 :a] [1 :b] [2 :a] [2 :b]}))
+  (check (= [(set/product) (set/product [1] [])] [#{[]} #{}]))
+  (check (= (set/partition-by (mod _ 3) (range 7)) {0 #{0 3 6} 1 #{1 4} 2 #{2 5}})))
+
+(deftest math-library
+  (import math)
+  (check (= [(math/even? -4) (math/odd? -3) (math/zero? 0.0) (math/pos? 1) (math/neg? 0)]
+            [t t t t nil]))
+  (check (= [(math/min 3 1 2) (math/max 3 1.5 2)] [1 3]))
+  (check (= [(math/gcd 12 18 30) (math/gcd -4 6) (math/gcd) (math/lcm 4 6 10) (math/lcm 0 5)]
+            [6 2 0 60 0]))
+  (check (= (math/ext-gcd 240 46) [2 -9 47]))
+  (check (= [(math/mod-inverse 3 11) (math/mod-inverse 2 4) (math/mod-inverse -3 11)] [4 nil 7]))
+  (check (= [(math/mod-mul -1 1 7) (math/mod-mul 9223372036854775806 9223372036854775806 9223372036854775807)]
+            [6 1]))
+  (check (= (math/mod-exp 2 9223372036854775806 9223372036854775783) 16777216))
+  (check (= [(math/mod-exp 5 0 1) (math/mod-exp -2 3 5)] [0 2]))
+  (check-error (math/mod-exp 2 -1 5))
+  (check-error (math/mod-mul 2 3 0))
+  (check (= [(math/crt [2 3] [3 5] [2 7]) (math/crt [1 4] [3 6]) (math/crt [1 4] [2 6]) (math/crt)]
+            [[23 105] [9 12] nil [0 1]]))
+  (check (= [(math/factorial 0) (math/factorial 20)] [1 2432902008176640000]))
+  (check-error (math/factorial 21))
+  (check (= [(math/binomial 5 2) (math/binomial 5 7) (math/binomial 66 33)]
+            [10 0 7219428434016265740]))
+  (check (= [(math/isqrt 0) (math/isqrt 99) (math/isqrt 100) (math/isqrt 9223372036854775807)]
+            [0 9 10 3037000499]))
+  (check-error (math/isqrt -1))
+  (check (= [(math/prime-factors 1) (math/prime-factors 360) (math/prime-factors 97)]
+            [[] [2 2 2 3 3 5] [97]]))
+  (check (= [(math/divisors 1) (math/divisors 36) (math/totient 1) (math/totient 36)]
+            [[1] [1 2 3 4 6 9 12 18 36] 1 12]))
+  (check (= (filter math/prime? (range 50)) '(2 3 5 7 11 13 17 19 23 29 31 37 41 43 47)))
+  (check (= [(math/prime? 3215031751) (math/prime? 9223372036854775783) (math/prime? 561)]
+            [nil t nil])))

@@ -66,3 +66,29 @@
   (check (= [(compare #{#{2} #{1}} #{#{1} #{3}}) (compare {#{1} :x} {#{1} :y})] [-1 -1]))
   (check (= (seq/sort [#{3} #{1 2} #{1} #{}]) [#{} #{1} #{1 2} #{3}]))
   (check (= (seq/sort [{:b 1} {:a 9} {:a 1}]) [{:a 1} {:a 9} {:b 1}])))
+
+(deftest result-types
+  (check (= (map inc [1 2 3] :type :set) #{2 3 4}))
+  (check (= (map inc '(1 2) :type 'vector) [2 3]))
+  (check (= (map + [1 2] [10 20] :type :list) '(11 22)))
+  (check (= (map (lambda ([k v]) [k (* 10 v)]) {:a 1 :b 2} :type :map) {:a 10 :b 20}))
+  (check (= (map inc (range 3) :type :vector) [1 2 3]))
+  (check (= (filter (lambda (x) (> x 1)) [1 2 3] :type :list) '(2 3)))
+  (check (= (filter (lambda (x) (> x 1)) '(1 2 3 3) :type :set) #{2 3}))
+  (check-error (map inc [1] :type :bag))
+  (check-error (map inc [1] :type))
+  (check-error (map (lambda (x) x) [1 2] :type :map)))
+
+(deftest vector-index-errors
+  (check (= (try ([1 2 3] 3) (catch e e)) "vector index 3 out of range for a vector of length 3"))
+  (check-error ([1 2] -1))
+  (check (= [([1 2] 5 :d) (get [1 2] 5) (get [1 2] -1) ({:a 1} :b)] [:d nil nil nil]))
+  (check (= (try (get [1 2] nil) (catch e e)) "get: vector index must be an integer, got nil")))
+
+(deftest memoization
+  (defun-mem fib (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+  (check (= (fib 90) 2880067194370816120))
+  (defun-mem maybe (x) (if (= x 0) nil x))
+  (check (= [(maybe 0) (maybe 0) (maybe 3)] [nil nil 3]))   ; a nil result is cached too
+  (def sq (memoize (lambda (x y) (* x y))))
+  (check (= [(sq 3 4) (sq 3 4) (sq 4 3)] [12 12 12])))

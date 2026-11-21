@@ -56,7 +56,18 @@ PRIM(p_unwind_protect) {
 }
 PRIM(p_throw) { raise_value(arg(&a, "throw")); }
 
+/* A box is a private mutable cell, used only by memoize for its cache: the
+ * box never leaves the memoized function's closure, so tau-lisp code cannot
+ * observe the mutation. */
+PRIM(p_box) { return cons(arg(&a, "%box"), NIL); }
+PRIM(p_unbox) { return car(arg(&a, "%unbox")); }
+PRIM(p_box_set) {
+  V *b = arg(&a, "%box-set!");
+  return car(b) = arg(&a, "%box-set!");
+}
+
 void init_prim_misc(void) {
+  defprim("%box", p_box); defprim("%unbox", p_unbox); defprim("%box-set!", p_box_set);
   defprim("=", p_eq); defprim("type", p_type);
   defprim("print", p_print); defprim("println", p_println); defprim("str", p_str);
   defprim("error", p_error); defprim("throw", p_throw); defprim("apply", p_apply);

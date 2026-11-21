@@ -142,7 +142,30 @@ PRIM(p_pow) {
   return num(r);
 }
 
+/* Modular arithmetic for the math module. Products use 128-bit
+ * intermediates, so any 64-bit modulus works; results are in [0, m). */
+static long modulus_arg(V **a, const char *who) {
+  long m = iarg(a, who);
+  if (m <= 0) die("%s: the modulus must be positive, got %ld", who, m);
+  return m;
+}
+static long reduce(long x, long m) { long r = x % m; return r < 0 ? r + m : r; }
+static long mulmod(long x, long y, long m) { return (long)((__int128)x * y % m); }
+PRIM(p_mod_mul) {
+  long x = iarg(&a, "%mod-mul"), y = iarg(&a, "%mod-mul"), m = modulus_arg(&a, "%mod-mul");
+  return num(mulmod(reduce(x, m), reduce(y, m), m));
+}
+PRIM(p_mod_exp) {
+  long b = iarg(&a, "%mod-exp"), e = iarg(&a, "%mod-exp"), m = modulus_arg(&a, "%mod-exp");
+  if (e < 0) die("mod-exp: the exponent must be non-negative, got %ld", e);
+  long r = 1 % m;
+  for (b = reduce(b, m); e; e >>= 1, b = mulmod(b, b, m))
+    if (e & 1) r = mulmod(r, b, m);
+  return num(r);
+}
+
 void init_prim_num(void) {
+  defprim("%mod-mul", p_mod_mul); defprim("%mod-exp", p_mod_exp);
   defprim("+", p_add); defprim("-", p_sub); defprim("*", p_mul); defprim("/", p_div);
   defprim("quot", p_quot); defprim("mod", p_mod);
   defprim("<", p_lt); defprim(">", p_gt); defprim("<=", p_le); defprim(">=", p_ge);

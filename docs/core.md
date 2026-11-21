@@ -43,7 +43,7 @@ Integer arithmetic that exceeds the machine integer range raises an error.
 | `vector`, `hash-set`, `hash-map` | constructors |
 | `(count c)` | length of a list, vector, set, map, or string |
 | `(get c k [default])` | vector or list index, map key, or set member |
-| `(c k)` | collections are callable: `([1 2 3] 0)`, `({:a 1} :a)`, `(#{1} 1)` |
+| `(c k [default])` | collections are callable: `([1 2 3] 0)`, `({:a 1} :a)`, `(#{1} 1)`. Calling a vector with an index outside it and no default is an error; `get` returns `nil` instead |
 | `(contains? c k)` | vector index, map key, or set member |
 | `(assoc c k v ...)` | map put, or vector set (index = count appends) |
 | `(dissoc m k ...)`, `(disj s x ...)` | remove map keys or set members |
@@ -76,8 +76,8 @@ on any collection, for example `(foldl conj #{} xs)`.
 
 | Function | Description |
 |---|---|
-| `(map f c ...)` | apply `f` element-wise; stops at the shortest collection |
-| `(filter pred c)` | keep the elements where `pred` is true |
+| `(map f c ... [:type t])` | apply `f` element-wise; stops at the shortest collection |
+| `(filter pred c [:type t])` | keep the elements where `pred` is true |
 | `(foldl f init c)` | `(f (f (f init x1) x2) x3)` |
 | `(foldr f init c)` | `(f x1 (f x2 (f x3 init)))` |
 | `(apply f a ... coll)` | call `f` with the spread arguments |
@@ -89,11 +89,32 @@ Maps and sets iterate (and print) in **hash order**, not insertion order:
 lists, vectors stay vectors, sets stay sets. A map is traversed as `[k v]`
 entries: `filter` on a map returns a map, and `map` on a map returns a list.
 
+The option `:type` picks the kind of result instead: `:list`, `:vector`,
+`:set` or `:map` (for a map, `f` returns `[k v]` entries). It can go
+anywhere after the function, and a quoted symbol such as `'vector` works too.
+
 ```lisp
 (map + [1 2 3] [10 20 30 40])                  ; [11 22 33]
+(map (* 2 _) (range 4) :type :vector)          ; [0 2 4 6]
+(map (mod _ 3) [1 2 3 4] :type :set)           ; #{0 1 2}
+(map (lambda ([k v]) [k (inc v)]) {:a 1} :type :map)   ; {:a 2}
 (filter (lambda ([k v]) (> v 1)) {:a 1 :b 2})  ; {:b 2}
 (foldr cons nil [1 2 3])                       ; (1 2 3)
 ```
+
+### Memoization
+
+`(memoize f)` returns a function that computes `f` once for each list of
+arguments and then returns the stored result (including `nil`). `defun-mem`
+defines a memoized function; its recursive calls go through the cache:
+
+```lisp
+(defun-mem fib (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(fib 90)                                       ; 2880067194370816120, at once
+```
+
+Only memoize pure functions. The cache is kept inside the function value, is
+never visible to other code, and lasts as long as the function does.
 
 ## Output and strings
 

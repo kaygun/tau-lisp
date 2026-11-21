@@ -9,6 +9,10 @@
   `(def ,name (macro ,name ,params ,@body))))
 (defmacro defun (name params & body)
   `(def ,name (lambda ,name ,params ,@body)))
+; (defun-mem name (params) body...) defines a memoized function. The lambda
+; is unnamed so that recursive calls go through the memoized global name.
+(defmacro defun-mem (name params & body)
+  `(def ,name (memoize (lambda ,params ,@body))))
 
 ; cond, and, or and loop are macros, not special forms
 (defmacro cond (& clauses)                  ; (cond (test body...) ... (else body...))
@@ -75,6 +79,19 @@
 (defun atom? (%x) (not (list? %x)))
 (defun list (& %xs) %xs)
 (defun identity (%x) %x)
+
+; (memoize f) is f with a cache from argument lists to results. f must be
+; pure: a cached result is returned without calling f again. The cache lives
+; in a box that only the returned function can see.
+(defun memoize (%f)
+  (let ((%cache (%box {})))
+    (lambda (& %args)
+      (let ((%seen (%unbox %cache)))
+        (if (contains? %seen %args)
+            (get %seen %args)
+            (let ((%r (apply %f %args)))
+              (%box-set! %cache (assoc (%unbox %cache) %args %r))
+              %r))))))
 (defun inc (%x) (+ %x 1))
 (defun dec (%x) (- %x 1))
 (defun abs (%x) (if (< %x 0) (- %x) %x))

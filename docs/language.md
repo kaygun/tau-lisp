@@ -56,6 +56,7 @@ name is allowed so that the REPL stays usable. Special-form names (`if`,
 (lambda (params) body...)            ; anonymous function
 (lambda name (params) body...)       ; function that can refer to itself as `name`
 (defun name (params) body...)        ; = (def name (lambda name (params) body...))
+(defun-mem name (params) body...)    ; a memoized function (see memoize in the core functions)
 (defmacro name (params) body...)     ; = (def name (macro name (params) body...))
 ```
 
@@ -142,7 +143,7 @@ These core-library macros look like special forms:
 | `(and a b ...)`, `(or a b ...)` | short-circuit; returns the deciding value |
 | `(loop ((pat init) ...) body...)` | loop with pattern bindings; `recur` restarts it |
 | `(when c body...)`, `(unless c body...)` | one-armed conditionals |
-| `(-> x form ...)`, `(try ...)`, `(import ...)`, `defun`, `defmacro` | see their sections |
+| `(-> x form ...)`, `(try ...)`, `(import ...)`, `defun`, `defun-mem`, `defmacro` | see their sections |
 
 ## Pattern matching
 

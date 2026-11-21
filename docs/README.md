@@ -4,7 +4,7 @@
 |---|---|
 | [Language reference](language.md) | syntax, special forms, patterns, holes and `->`, scope, tail calls, errors, and modules |
 | [Core functions](core.md) | everything available without an import: numbers, equality and types, collections, higher-order functions, output and `format`, evaluation |
-| [Library reference](libraries.md) | the built-in modules `string`, `seq`, `io`, `regex`, `random`, `time` and `test` |
+| [Library reference](libraries.md) | the built-in modules `string`, `seq`, `set`, `math`, `io`, `regex`, `random`, `time` and `test` |
 | [Implementation notes](implementation.md) | how the interpreter is built: the core library, value representation, persistent vectors and hash tries, the source files |
 | [Examples](../examples/README.md) | example programs, from a language tour to graph algorithms and a theorem prover |
 

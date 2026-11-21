@@ -84,6 +84,8 @@ An error can be any value. `try` catches it, with optional `catch` and
   | Module | Contents |
   |---|---|
   | `seq` | `sort`, `group-by`, `take`, `zip`, `distinct`, and other sequence functions |
+  | `set` | `union`, `intersection`, `difference`, `power-set`, `subsets`, `product` |
+  | `math` | `gcd`, `mod-exp`, `crt`, `binomial`, `prime?`, `prime-factors`, ... |
   | `string` | `split`, `strip`, `replace`, `join`, `substring`, ... |
   | `io` | files, devices and pipes as text or byte streams; `with-open`, `with-process` |
   | `regex` | POSIX extended regular expressions |
