@@ -23,6 +23,11 @@ static uint64_t mix(uint64_t x) { /* splitmix64 finalizer */
 static uint64_t hash(V *x) {
   switch (x->t) {
   case T_INT: return mix((uint64_t)x->i);
+  case T_BIG: {
+    uint64_t h = (uint64_t)mpz_sgn(x->z);
+    for (size_t i = 0; i < mpz_size(x->z); i++) h = mix(h ^ (uint64_t)mpz_getlimbn(x->z, (mp_size_t)i));
+    return h;
+  }
   case T_FLT: {
     double d = x->d == 0 ? 0 : x->d; /* 0.0 and -0.0 are equal */
     uint64_t b;

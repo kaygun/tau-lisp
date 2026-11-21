@@ -98,8 +98,14 @@ static const char core[] =
 #include "core.inc"
     ;
 
+static void *gmp_alloc(size_t n) { return GC_MALLOC_ATOMIC(n); }
+static void *gmp_realloc(void *p, size_t old, size_t n) { (void)old; return GC_REALLOC(p, n); }
+static void gmp_free(void *p, size_t n) { (void)p; (void)n; }
+
 int main(int argc, char **argv) {
   GC_INIT();
+  /* GMP allocates its limbs from the GC, which frees them with their values */
+  mp_set_memory_functions(gmp_alloc, gmp_realloc, gmp_free);
   GC_expand_hp(64 << 20); /* start big: avoids constant heap growth/unmapping */
   eof_marker = mk(T_NIL);
   init_symbols();

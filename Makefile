@@ -1,5 +1,5 @@
 CFLAGS ?= -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra
-LDLIBS = -lgc -lm
+LDLIBS = -lgc -lgmp -lm
 SRCS = $(wildcard src/*.c)
 OBJS = $(SRCS:src/%.c=build/%.o)
 

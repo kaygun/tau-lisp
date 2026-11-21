@@ -84,9 +84,8 @@ Arguments can be any collections; results are sets.
 
 ## The `math` module
 
-Integer functions, on 64-bit integers; a result that does not fit raises an
-error. `mod-mul` and `mod-exp` compute with wider intermediates, so they work
-for any positive 64-bit modulus. Results mod `m` lie in `[0, m)`.
+Integer functions. They work on integers of any size, with fast paths for
+64-bit ones. Results mod `m` lie in `[0, m)`.
 
 | Function | Description |
 |---|---|
@@ -97,9 +96,9 @@ for any positive 64-bit modulus. Results mod `m` lie in `[0, m)`.
 | `(mod-mul a b m)`, `(mod-exp b e m)` | `a b mod m`; `b^e mod m` for `e >= 0` |
 | `(mod-inverse a m)` | `x` with `a x = 1 mod m`, or `nil` |
 | `(crt [r1 m1] [r2 m2] ...)` | Chinese remainder theorem: `[r m]` with `m` the lcm of the moduli, or `nil` if the congruences conflict |
-| `(factorial n)`, `(binomial n k)` | `binomial` is exact whenever the result fits |
+| `(factorial n)`, `(binomial n k)` | exact |
 | `(isqrt n)` | the largest `r` with `r * r <= n` |
-| `(prime? n)` | Miller-Rabin with 12 bases: exact for every 64-bit integer |
+| `(prime? n)` | Miller-Rabin with the 12 prime bases up to 37: exact for `n` below 3.3·10²⁴, and a strong probable-prime test beyond that |
 | `(prime-factors n)`, `(divisors n)`, `(totient n)` | factors with repetition, in order; sorted divisors; Euler's phi |
 
 ```lisp

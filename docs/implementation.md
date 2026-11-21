@@ -27,6 +27,12 @@ to `lib/` adds a built-in module.
 ## Data representation
 
 - **Values** are tagged structs managed by the Boehm GC.
+- **Integers** are a `long` while they fit and a GMP `mpz_t` (`T_BIG`)
+  otherwise. Every arithmetic primitive tries the `long` case first, with
+  overflow checks, and only then uses GMP. Results are canonical: `big()` turns
+  any result that fits back into a `long`, so a `T_BIG` is never equal to a
+  `T_INT` and `=` and hashing need no cross-kind cases. GMP allocates through
+  the GC (`GC_MALLOC_ATOMIC`), so big integers are collected like other values.
 - **Environments** are association lists of `(symbol . value)` pairs. A
   function value holds the environment it was created in; a call binds the
   parameters on top of it. Global definitions are stored on the symbols.

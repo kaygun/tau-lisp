@@ -1,9 +1,8 @@
 ; math: integer and number-theory functions.
 ;   (import math)  or  (import (gcd binomial prime? :from math))
 ;
-; Arithmetic is on 64-bit integers, and a result that does not fit raises an
-; error. mod-mul and mod-exp use wider intermediates, so they work for any
-; positive 64-bit modulus.
+; Integers have no size limit. mod-mul, mod-exp and isqrt are C primitives
+; with fast paths for 64-bit arguments and GMP for larger ones.
 
 ; ---------- predicates ----------
 (defun zero? (n) (== n 0))
@@ -66,13 +65,7 @@
                1 (range k)))))
 
 ; ---------- integers ----------
-(defun isqrt (n)                               ; the largest r with r * r <= n
-  (when (< n 0) (error "isqrt: negative argument " n))
-  ; start from the float root and correct it; r <= n / r avoids overflow
-  (loop ((r (int (sqrt (float n)))))
-    (cond ((and (> r 0) (> r (quot n r))) (recur (dec r)))
-          ((<= (inc r) (quot n (inc r))) (recur (inc r)))
-          (else r))))
+(defun isqrt (n) (%isqrt n))                   ; the largest r with r * r <= n
 
 ; The prime factors of n > 0 in increasing order, with repetition.
 (defun prime-factors (n)
@@ -90,8 +83,8 @@
 (defun totient (n)
   (foldl (lambda (acc p) (* (quot acc p) (dec p))) n (into #{} (prime-factors n))))
 
-; Miller-Rabin with the first twelve prime bases, which is exact for every
-; 64-bit integer.
+; Miller-Rabin with the first twelve prime bases. This is exact for every n
+; below 3.3e24; for larger n a composite passes with negligible probability.
 (defun %witness? (a n s d)
   (let ((x (mod-exp a d n)))
     (and (not (= x 1))

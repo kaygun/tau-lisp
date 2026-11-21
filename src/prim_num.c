@@ -1,6 +1,9 @@
-/* Numbers: integers (long) and floats (double).
+/* Numbers: integers of any size and floats (double).
  * Arithmetic stays integral until a float is involved. (/ a b) is an int when
- * the division is exact, otherwise a float; quot/mod are integer division. */
+ * the division is exact, otherwise a float; quot/mod are integer division.
+ * Integers are longs (T_INT) while they fit; every operation has a fast path
+ * for those and moves to GMP (T_BIG) when a result overflows or an argument
+ * is already big. big() turns a result that fits back into a T_INT. */
 #include "tau.h"
 
 #include <limits.h>
@@ -11,28 +14,48 @@ static V *narg(V **a, const char *who) {
   if (!isnum(x)) die("%s: expected a number, got %s", who, tname(x));
   return x;
 }
-static double dbl(V *x) { return x->t == T_FLT ? x->d : (double)x->i; }
+#define dbl num_dbl
+static int mpz_sgn_v(V *x) { return x->t == T_BIG ? mpz_sgn(x->z) : (x->i > 0) - (x->i < 0); }
+
+/* p / q as a double, for integers too large for a double each */
+static double ratio(mpz_srcptr p, mpz_srcptr q) {
+  long ep, eq;
+  double dp = mpz_get_d_2exp(&ep, p), dq = mpz_get_d_2exp(&eq, q);
+  return ldexp(dp / dq, (int)(ep - eq));
+}
 
 enum { ADD, SUB, MUL, DIV };
+static V *big_arith(int op, V *x, V *y) {
+  mpz_t p, q, r;
+  mpz_inits(p, q, r, NULL);
+  get_mpz(p, x);
+  get_mpz(q, y);
+  switch (op) {
+  case ADD: mpz_add(r, p, q); break;
+  case SUB: mpz_sub(r, p, q); break;
+  case MUL: mpz_mul(r, p, q); break;
+  default:
+    if (!mpz_sgn(q)) die("division by zero");
+    if (!mpz_divisible_p(p, q)) return flt(ratio(p, q));
+    mpz_divexact(r, p, q);
+  }
+  return big(r);
+}
 static V *arith(int op, V *x, V *y) {
   if (x->t == T_INT && y->t == T_INT) {
-    long p = x->i, q = y->i;
-    long z;
+    long p = x->i, q = y->i, z;
     switch (op) {
-    case ADD:
-      if (__builtin_add_overflow(p, q, &z)) die("integer overflow in +");
-      return num(z);
-    case SUB:
-      if (__builtin_sub_overflow(p, q, &z)) die("integer overflow in -");
-      return num(z);
-    case MUL:
-      if (__builtin_mul_overflow(p, q, &z)) die("integer overflow in *");
-      return num(z);
+    case ADD: if (!__builtin_add_overflow(p, q, &z)) return num(z); break;
+    case SUB: if (!__builtin_sub_overflow(p, q, &z)) return num(z); break;
+    case MUL: if (!__builtin_mul_overflow(p, q, &z)) return num(z); break;
+    default:
+      if (q == 0) die("division by zero");
+      if (p == LONG_MIN && q == -1) break;
+      return p % q == 0 ? num(p / q) : flt((double)p / (double)q);
     }
-    if (q == 0) die("division by zero");
-    if (p == LONG_MIN && q == -1) die("integer overflow in /");
-    return p % q == 0 ? num(p / q) : flt((double)p / (double)q);
+    return big_arith(op, x, y);
   }
+  if (isint(x) && isint(y)) return big_arith(op, x, y);
   double p = dbl(x), q = dbl(y);
   return flt(op == ADD ? p + q : op == SUB ? p - q : op == MUL ? p * q : p / q);
 }
@@ -54,10 +77,32 @@ PRIM(p_sub) { return fold(a, SUB, "-"); }
 PRIM(p_mul) { return fold(a, MUL, "*"); }
 PRIM(p_div) { return fold(a, DIV, "/"); }
 
+/* x = y * (quot x y) + (mod x y) with 0 <= (mod x y) < |y| */
+static void big_divmod(V *x, V *y, mpz_ptr q, mpz_ptr r) {
+  mpz_t p, d;
+  mpz_inits(p, d, NULL);
+  get_mpz(p, x);
+  get_mpz(d, y);
+  if (!mpz_sgn(d)) die("division by zero");
+  mpz_mod(r, p, d); /* always non-negative */
+  mpz_sub(q, p, r);
+  mpz_divexact(q, q, d);
+}
+static V *int_arg(V **a, const char *who) {
+  V *x = arg(a, who);
+  if (!isint(x)) die("%s: expected an integer, got %s", who, tname(x));
+  return x;
+}
 PRIM(p_quot) {
-  long x = iarg(&a, "quot"), y = iarg(&a, "quot");
+  V *vx = int_arg(&a, "quot"), *vy = int_arg(&a, "quot");
+  if (vx->t == T_BIG || vy->t == T_BIG || (vx->i == LONG_MIN && vy->i == -1)) {
+    mpz_t q, r;
+    mpz_inits(q, r, NULL);
+    big_divmod(vx, vy, q, r);
+    return big(q);
+  }
+  long x = vx->i, y = vy->i;
   if (!y) die("division by zero");
-  if (x == LONG_MIN && y == -1) die("integer overflow in quot");
   /* pairs with mod: x = y * (quot x y) + (mod x y), with mod non-negative */
   long q = x / y;
   return num(x % y >= 0 ? q : y > 0 ? q - 1 : q + 1);
@@ -65,6 +110,16 @@ PRIM(p_quot) {
 PRIM(p_mod) {
   V *x = narg(&a, "mod"), *y = narg(&a, "mod");
   /* the result is never negative: 0 <= (mod x y) < |y| */
+  if (x->t == T_BIG || y->t == T_BIG) {
+    if (!isint(x) || !isint(y)) {
+      double r = fmod(dbl(x), dbl(y));
+      return flt(r < 0 ? r + fabs(dbl(y)) : r);
+    }
+    mpz_t q, r;
+    mpz_inits(q, r, NULL);
+    big_divmod(x, y, q, r);
+    return big(r);
+  }
   if (x->t != T_INT || y->t != T_INT) {
     double r = fmod(dbl(x), dbl(y));
     return flt(r < 0 ? r + fabs(dbl(y)) : r);
@@ -76,8 +131,21 @@ PRIM(p_mod) {
 }
 
 /* numeric comparison chains: (< 1 2 3), mixing ints and floats freely */
-static int cmp(V *x, V *y) {
+int num_cmp(V *x, V *y) {
   if (x->t == T_INT && y->t == T_INT) return (x->i > y->i) - (x->i < y->i);
+  if (x->t == T_BIG || y->t == T_BIG) {
+    if (isint(x) && isint(y)) {
+      if (x->t != T_BIG) return mpz_sgn(y->z) > 0 ? -1 : 1; /* a T_BIG is beyond any long */
+      if (y->t != T_BIG) return mpz_sgn(x->z) > 0 ? 1 : -1;
+      int c = mpz_cmp(x->z, y->z);
+      return (c > 0) - (c < 0);
+    }
+    V *b = x->t == T_BIG ? x : y, *f = x->t == T_BIG ? y : x;
+    if (isnan(f->d)) return 2;
+    int c = mpz_cmp_d(b->z, f->d);
+    c = (c > 0) - (c < 0);
+    return b == x ? c : -c;
+  }
   long double p = x->t == T_INT ? (long double)x->i : (long double)x->d;
   long double q = y->t == T_INT ? (long double)y->i : (long double)y->d;
   if (isnan(p) || isnan(q)) return 2; /* unordered: every relational chain fails */
@@ -87,7 +155,7 @@ static V *chain(V *a, const char *who, int lo, int hi) { /* each cmp must be in 
   V *x = narg(&a, who);
   while (iscons(a)) {
     V *y = narg(&a, who);
-    int c = cmp(x, y);
+    int c = num_cmp(x, y);
     if (c < lo || c > hi) return NIL;
     x = y;
   }
@@ -102,11 +170,13 @@ PRIM(p_numeq) { return chain(a, "==", 0, 0); }
 /* conversions and rounding: ints pass through unchanged */
 static V *to_int(V *a, double (*fn)(double), const char *who) {
   V *x = narg(&a, who);
-  if (x->t == T_INT) return x;
+  if (isint(x)) return x;
   double d = fn(x->d);
-  if (!isfinite(d) || d < (double)LONG_MIN || d >= -(double)LONG_MIN)
-    die("%s: result is outside the integer range", who);
-  return num((long)d);
+  if (!isfinite(d)) die("%s: %s has no integer value", who, vstr(x));
+  if (d >= (double)LONG_MIN && d < -(double)LONG_MIN) return num((long)d);
+  mpz_t z;
+  mpz_init_set_d(z, d);
+  return big(z);
 }
 PRIM(p_int) { return to_int(a, trunc, "int"); }
 PRIM(p_floor) { return to_int(a, floor, "floor"); }
@@ -118,54 +188,89 @@ PRIM(p_float) { return flt(dbl(narg(&a, "float"))); }
 #define MATH1(name, fn) PRIM(name) { return flt(fn(dbl(narg(&a, #fn)))); }
 MATH1(p_sqrt, sqrt)
 MATH1(p_exp, exp)
-MATH1(p_log, log)
+PRIM(p_log) { /* a big integer may be beyond the range of a double */
+  V *x = narg(&a, "log");
+  if (x->t != T_BIG || mpz_sgn(x->z) <= 0) return flt(log(dbl(x)));
+  long e;
+  double d = mpz_get_d_2exp(&e, x->z);
+  return flt(log(d) + (double)e * M_LN2);
+}
 MATH1(p_sin, sin)
 MATH1(p_cos, cos)
 MATH1(p_tan, tan)
 MATH1(p_atan, atan)
 PRIM(p_pow) {
   V *x = narg(&a, "pow"), *y = narg(&a, "pow");
-  if (x->t != T_INT || y->t != T_INT || y->i < 0) return flt(pow(dbl(x), dbl(y)));
-  long r = 1, b = x->i; /* exact integer power */
-  for (long e = y->i; e; e >>= 1) {
-    if (e & 1) {
-      long next;
-      if (__builtin_mul_overflow(r, b, &next)) die("integer overflow in pow");
-      r = next;
-    }
-    if (e > 1) {
-      long next;
-      if (__builtin_mul_overflow(b, b, &next)) die("integer overflow in pow");
-      b = next;
-    }
+  if (!isint(x) || !isint(y) || mpz_sgn_v(y) < 0) return flt(pow(dbl(x), dbl(y)));
+  if (y->t == T_BIG) { /* only 0, 1 and -1 have powers this large */
+    if (x->t == T_INT && (x->i == 0 || x->i == 1)) return x;
+    if (x->t == T_INT && x->i == -1) return num(mpz_odd_p(y->z) ? -1 : 1);
+    die("pow: exponent %s is too large", vstr(y));
   }
-  return num(r);
+  if (x->t == T_INT) { /* exact integer power, by squaring while it fits */
+    long r = 1, b = x->i, e = y->i, next;
+    for (; e; e >>= 1) {
+      if ((e & 1) && __builtin_mul_overflow(r, b, &next)) break;
+      if (e & 1) r = next;
+      if (e > 1 && __builtin_mul_overflow(b, b, &next)) break;
+      if (e > 1) b = next;
+    }
+    if (!e) return num(r);
+  }
+  mpz_t z;
+  mpz_init(z);
+  get_mpz(z, x);
+  mpz_pow_ui(z, z, (unsigned long)y->i);
+  return big(z);
 }
 
-/* Modular arithmetic for the math module. Products use 128-bit
- * intermediates, so any 64-bit modulus works; results are in [0, m). */
-static long modulus_arg(V **a, const char *who) {
-  long m = iarg(a, who);
-  if (m <= 0) die("%s: the modulus must be positive, got %ld", who, m);
+/* Modular arithmetic and integer roots for the math module. With longs,
+ * products use 128-bit intermediates; otherwise GMP. Results are in [0, m). */
+static V *modulus_arg(V **a, const char *who) {
+  V *m = int_arg(a, who);
+  if (mpz_sgn_v(m) <= 0) die("%s: the modulus must be positive, got %s", who, vstr(m));
   return m;
 }
 static long reduce(long x, long m) { long r = x % m; return r < 0 ? r + m : r; }
 static long mulmod(long x, long y, long m) { return (long)((__int128)x * y % m); }
 PRIM(p_mod_mul) {
-  long x = iarg(&a, "%mod-mul"), y = iarg(&a, "%mod-mul"), m = modulus_arg(&a, "%mod-mul");
-  return num(mulmod(reduce(x, m), reduce(y, m), m));
+  V *x = int_arg(&a, "mod-mul"), *y = int_arg(&a, "mod-mul"), *m = modulus_arg(&a, "mod-mul");
+  if (x->t == T_INT && y->t == T_INT && m->t == T_INT)
+    return num(mulmod(reduce(x->i, m->i), reduce(y->i, m->i), m->i));
+  mpz_t p, q, n;
+  mpz_inits(p, q, n, NULL);
+  get_mpz(p, x); get_mpz(q, y); get_mpz(n, m);
+  mpz_mul(p, p, q);
+  mpz_mod(p, p, n);
+  return big(p);
 }
 PRIM(p_mod_exp) {
-  long b = iarg(&a, "%mod-exp"), e = iarg(&a, "%mod-exp"), m = modulus_arg(&a, "%mod-exp");
-  if (e < 0) die("mod-exp: the exponent must be non-negative, got %ld", e);
-  long r = 1 % m;
-  for (b = reduce(b, m); e; e >>= 1, b = mulmod(b, b, m))
-    if (e & 1) r = mulmod(r, b, m);
-  return num(r);
+  V *b = int_arg(&a, "mod-exp"), *e = int_arg(&a, "mod-exp"), *m = modulus_arg(&a, "mod-exp");
+  if (mpz_sgn_v(e) < 0) die("mod-exp: the exponent must be non-negative, got %s", vstr(e));
+  if (b->t == T_INT && e->t == T_INT && m->t == T_INT) {
+    long r = 1 % m->i, x = reduce(b->i, m->i);
+    for (long k = e->i; k; k >>= 1, x = mulmod(x, x, m->i))
+      if (k & 1) r = mulmod(r, x, m->i);
+    return num(r);
+  }
+  mpz_t x, k, n;
+  mpz_inits(x, k, n, NULL);
+  get_mpz(x, b); get_mpz(k, e); get_mpz(n, m);
+  mpz_powm(x, x, k, n);
+  return big(x);
+}
+PRIM(p_isqrt) { /* the largest r with r * r <= n */
+  V *n = int_arg(&a, "isqrt");
+  if (mpz_sgn_v(n) < 0) die("isqrt: negative argument %s", vstr(n));
+  mpz_t z;
+  mpz_init(z);
+  get_mpz(z, n);
+  mpz_sqrt(z, z);
+  return big(z);
 }
 
 void init_prim_num(void) {
-  defprim("%mod-mul", p_mod_mul); defprim("%mod-exp", p_mod_exp);
+  defprim("%mod-mul", p_mod_mul); defprim("%mod-exp", p_mod_exp); defprim("%isqrt", p_isqrt);
   defprim("+", p_add); defprim("-", p_sub); defprim("*", p_mul); defprim("/", p_div);
   defprim("quot", p_quot); defprim("mod", p_mod);
   defprim("<", p_lt); defprim(">", p_gt); defprim("<=", p_le); defprim(">=", p_ge);

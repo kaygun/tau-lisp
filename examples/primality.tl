@@ -1,6 +1,6 @@
 ; Primality testing: trial division, the Fermat test, and Miller-Rabin.
-; math/mod-mul and math/mod-exp multiply with 128-bit intermediates, so the
-; tests work for every 64-bit n. (math/prime? is the library's version.)
+; math/mod-mul and math/mod-exp work for integers of any size. With twelve
+; bases the test is exact below 3.3e24. (math/prime? is the library's version.)
 (import math random (every? any? find-first take :from seq)
         (mod-exp mod-mul even? odd? prime-factors :from math))
 
@@ -29,7 +29,7 @@
                  ((= r (dec s)) t)
                  (else (recur (inc r) (mod-mul x x n))))))))
 
-; With the first twelve primes as bases the test is exact for 64-bit n.
+; With the first twelve primes as bases the test is exact for n < 3.3e24.
 (def bases [2 3 5 7 11 13 17 19 23 29 31 37])
 (defun prime? (n)
   (cond ((< n 2) nil)
@@ -74,3 +74,6 @@
          (not (any? (mr-witness? _ 3215031751) [2 3 5 7])) (prime? 3215031751))
 (println "the largest prime below 2^63:"
          (find-first prime? (range 9223372036854775807 9223372036854775000 -1)))
+; Integers have no size limit, so the test runs on Mersenne numbers too.
+(println "Mersenne primes 2^p - 1 for p <= 127: p ="
+         (filter (lambda (p) (prime? (- (pow 2 p) 1))) (range 2 128)))

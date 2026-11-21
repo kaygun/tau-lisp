@@ -2,6 +2,8 @@
  * strings, ints, floats, nil/t, symbols and :keywords. ';' comments. */
 #include "tau.h"
 
+#include <errno.h>
+
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,8 +71,14 @@ static int numeric(const char *s) {
 static V *atom(const char *buf) {
   if (numeric(buf)) {
     char *end;
+    errno = 0;
     long i = strtol(buf, &end, 10);
-    if (*end == 0) return num(i);
+    if (*end == 0 && errno != ERANGE) return num(i);
+    if (*end == 0) { /* an integer literal too large for a long */
+      mpz_t z;
+      mpz_init_set_str(z, buf + (*buf == '+'), 10);
+      return big(z);
+    }
     double d = strtod(buf, &end);
     if (*end == 0) return flt(d);
     die("malformed number: %s", buf);
@@ -83,7 +91,7 @@ static V *atom(const char *buf) {
 /* Mark a collection literal whose elements are all constants (numbers,
  * strings, keywords, nil, t, or such literals): evaluating it returns it. */
 static int constant(V *x) {
-  return x->t == T_INT || x->t == T_FLT || x->t == T_STR || x->t == T_NIL ||
+  return isnum(x) || x->t == T_STR || x->t == T_NIL ||
          x->t == T_TRUE || iskw(x) || x->lit;
 }
 static V *literal(V *c) {

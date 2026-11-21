@@ -122,3 +122,31 @@
   ; module names that are also core names (seq) are not renamed to core/...
   (import seq (sort :from seq))
   (check (= [(seq/first [1 2]) (sort [2 1])] [1 [1 2]])))
+
+(deftest big-integers
+  (def m 9223372036854775807)                            ; the largest long
+  (check (= [(+ m 1) (* m 2) (- (- m) 2)]
+            [9223372036854775808 18446744073709551614 -9223372036854775809]))
+  (check (= (- (+ m 1) 1) m))                            ; shrinks back to a small integer
+  (check (= (type (+ m 1)) :int))
+  (check (number? (pow 2 100)))
+  (check (= (pow 2 100) 1267650600228229401496703205376))
+  (check (= 123456789012345678901234567890 (* 1234567890 100000000010000000001)))  ; literals read
+  (check (= [(quot -9223372036854775808 -1) (abs -9223372036854775808)]
+            [9223372036854775808 9223372036854775808]))
+  (check (= [(/ (pow 2 100) (pow 2 98)) (type (/ (pow 2 100) 3))] [4 :float]))
+  (check (= [(quot (pow 10 30) 7) (mod (pow 10 30) 7)] [142857142857142857142857142857 1]))
+  (check (= [(quot (- (pow 10 30)) 7) (mod (- (pow 10 30)) 7)] [-142857142857142857142857142858 6]))
+  (check (< (- (pow 2 80)) -5 (pow 2 70) 1.0e30 (pow 10 31)))
+  (check (== (pow 2 70) (float (pow 2 70))))
+  (check (not (= (pow 2 70) (float (pow 2 70)))))
+  (check (= [(int 1.0e30) (floor 1.5e20)] [1000000000000000019884624838656 150000000000000000000]))
+  (check (< 921.03 (log (pow 10 400)) 921.04))           ; beyond the range of a double
+  (check (= ({(pow 2 80) :big} (* (pow 2 40) (pow 2 40))) :big))   ; hashing agrees with =
+  (check (= (format "~d" (pow 2 70)) "1180591620717411303424"))
+  (check (= [(pow -1 (pow 2 70)) (pow 1 (pow 2 70)) (pow 0 (pow 2 70))] [1 1 0]))
+  (check-error (pow 2 (pow 2 70)))
+  (check-error (quot (pow 2 70) 0))
+  (check-error (range (pow 2 70)))
+  (check (= (get [1 2] (pow 2 70)) nil))
+  (check-error ([1 2] (pow 2 70))))

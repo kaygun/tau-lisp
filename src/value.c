@@ -51,6 +51,19 @@ V *num(long i) {
   return v;
 }
 V *flt(double d) { V *v = mk(T_FLT); v->d = d; return v; }
+V *big(mpz_srcptr z) {
+  if (mpz_fits_slong_p(z)) return num(mpz_get_si(z));
+  V *v = mk(T_BIG);
+  mpz_init_set(v->z, z);
+  return v;
+}
+void get_mpz(mpz_ptr out, V *x) {
+  if (x->t == T_BIG) mpz_set(out, x->z);
+  else mpz_set_si(out, x->i);
+}
+double num_dbl(V *x) {
+  return x->t == T_FLT ? x->d : x->t == T_BIG ? mpz_get_d(x->z) : (double)x->i;
+}
 V *str(const char *s) { V *v = mk(T_STR); v->str = s; return v; }
 V *take_str(char *buf) { V *s = str(GC_STRDUP(buf)); free(buf); return s; }
 V *strn(const char *s, size_t n) {
@@ -123,7 +136,7 @@ void init_symbols(void) {
 
 static const char *tnames[] = {"nil", "bool", "int", "float", "symbol", "string", "list",
                                "vector", "set", "map", "fn", "fn", "macro",
-                               "recur", "node", "stream"};
+                               "recur", "node", "stream", "int"};
 const char *tname(V *x) { return tnames[x->t]; }
 V *type_kw(V *x) {
   static V *kw[sizeof tnames / sizeof *tnames];
@@ -144,6 +157,7 @@ int equal(V *a, V *b) {
   if (a->t != b->t) return 0;
   switch (a->t) {
   case T_INT: return a->i == b->i;
+  case T_BIG: return mpz_cmp(a->z, b->z) == 0;
   case T_FLT: return a->d == b->d;
   case T_STR: return !strcmp(a->str, b->str);
   case T_VEC:
@@ -194,11 +208,13 @@ V *vec_push(V *v, V *x) {
 V *coll_get(V *c, V *k, V *dflt) {
   switch (c->t) {
   case T_VEC:
+    if (k->t == T_BIG) return dflt; /* far outside any vector */
     if (k->t != T_INT) die("get: vector index must be an integer, got %s", tname(k));
     return k->i >= 0 && k->i < c->vec.n ? c->vec.e[k->i] : dflt;
   case T_MAP: { V *f = hm_find(c, k); return f ? cdr(f) : dflt; }
   case T_SET: return hm_find(c, k) ? k : dflt;
   case T_CONS: case T_NIL:
+    if (k->t == T_BIG) return dflt;
     if (k->t != T_INT) die("get: list index must be an integer, got %s", tname(k));
     for (long i = k->i; iscons(c); c = cdr(c), i--) if (!i) return car(c);
     return dflt;

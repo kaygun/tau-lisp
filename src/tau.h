@@ -33,14 +33,16 @@
 #include <gc.h>
 #include <setjmp.h>
 #include <stdint.h>
-#include <stdio.h>
+#include <stdio.h> /* before gmp.h, for mpz_out_str */
+#include <gmp.h>
 
 typedef struct V V;
 /* Primitives receive their evaluated arguments as a list. */
 typedef V *(*Prim)(V *args);
 
 enum { T_NIL, T_TRUE, T_INT, T_FLT, T_SYM, T_STR, T_CONS, T_VEC, T_SET, T_MAP,
-       T_FN, T_PRIM, T_MAC, T_RECUR, T_NODE, T_STREAM };
+       T_FN, T_PRIM, T_MAC, T_RECUR, T_NODE, T_STREAM,
+       T_BIG /* an integer outside the range of long; (type x) is still :int */ };
 
 struct V {
   int t;
@@ -48,6 +50,9 @@ struct V {
   union {
     long i;
     double d;
+    /* T_BIG. Integers are canonical: a value that fits in a long is always a
+     * T_INT, so a T_BIG never equals a T_INT. Limbs come from the GC. */
+    mpz_t z;
     struct { const char *name; V *gval; V *next; int form; } sym; /* form: special-form id */
     const char *str;
     struct { V *a, *d; } c;
@@ -74,7 +79,8 @@ extern V Nil, True;
 #define cdr(x) ((x)->c.d)
 static inline int iscons(V *x) { return x->t == T_CONS; }
 static inline int iskw(V *x) { return x->t == T_SYM && x->sym.name[0] == ':'; }
-static inline int isnum(V *x) { return x->t == T_INT || x->t == T_FLT; }
+static inline int isint(V *x) { return x->t == T_INT || x->t == T_BIG; }
+static inline int isnum(V *x) { return isint(x) || x->t == T_FLT; }
 static inline V *boolv(int b) { return b ? TRUE : NIL; }
 
 /* special forms, dispatched by sym.form */
@@ -97,6 +103,10 @@ V *list2(V *a, V *b);
 long list_length(V *l);           /* the number of conses in l */
 V *num(long i);
 V *flt(double d);
+V *big(mpz_srcptr z);             /* the integer z: a T_INT when it fits, else a T_BIG */
+void get_mpz(mpz_ptr out, V *x);  /* an integer value into an initialized mpz */
+double num_dbl(V *x);             /* a number as a double */
+int num_cmp(V *x, V *y);          /* -1, 0, 1 by value; 2 if either is NaN (prim_num.c) */
 V *str(const char *s);
 V *take_str(char *buf);          /* a string copied from malloc'd buf, which is freed */
 V *strn(const char *s, size_t n); /* a new string of the first n bytes of s */
@@ -149,6 +159,7 @@ static inline V *arg(V **a, const char *who) {
 }
 static inline long iarg(V **a, const char *who) {
   V *x = arg(a, who);
+  if (x->t == T_BIG) die("%s: integer %s is too large", who, vstr(x));
   if (x->t != T_INT) die("%s: expected an integer, got %s", who, tname(x));
   return x->i;
 }

@@ -8,7 +8,7 @@ available are listed in the [core functions](core.md), and the modules that
 
 | Form | Meaning |
 |---|---|
-| `42`, `-7` | integer (64-bit) |
+| `42`, `-7`, `123456789012345678901234567890` | integer, of any size |
 | `1.5`, `-0.25`, `1e3` | float (double) |
 | `"text"` | string; escapes `\n`, `\t`, `\"`, `\\` |
 | `foo`, `+`, `list->vec` | symbol |

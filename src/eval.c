@@ -317,8 +317,9 @@ V *apply(V *f, V *args) {
     if (!iscons(args)) die("calling a collection needs a key");
     if (iscons(cdr(args))) return coll_get(f, car(args), car(cdr(args)));
     /* without a default, an index outside a vector is an error, not nil */
-    if (f->t == T_VEC && car(args)->t == T_INT && (car(args)->i < 0 || car(args)->i >= f->vec.n))
-      die("vector index %ld out of range for a vector of length %d", car(args)->i, f->vec.n);
+    if (f->t == T_VEC && isint(car(args)) &&
+        (car(args)->t == T_BIG || car(args)->i < 0 || car(args)->i >= f->vec.n))
+      die("vector index %s out of range for a vector of length %d", vstr(car(args)), f->vec.n);
     return coll_get(f, car(args), NIL);
   }
   die("not a function: %s", vstr(f));

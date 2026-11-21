@@ -28,11 +28,12 @@
         ((or (< n 0) (= m 0)) 0)
         (else (+ (partitions-bounded n (dec m)) (partitions-bounded (- n m) m)))))
 
-(def ps (partition-table 200))
+(def ps (partition-table 1000))
 (println "p(0..20):" (take 21 ps))
 (println "p(100) =" (ps 100))
 (println "p(200) =" (ps 200))
+(println "p(1000) =" (ps 1000))          ; p(n) needs more than 64 bits from n = 406 on
 (println "recurrences agree for n <= 30:"
          (= (take 31 ps) (map (lambda (n) (partitions-bounded n n)) (range 31) :type :vector)))
-(println "Ramanujan: 5 divides p(5k+4) for 5k+4 <= 200:"
-         (every? (lambda (n) (= (mod (ps n) 5) 0)) (range 4 201 5)))
+(println "Ramanujan: 5 divides p(5k+4) for 5k+4 <= 1000:"
+         (every? (lambda (n) (= (mod (ps n) 5) 0)) (range 4 1001 5)))

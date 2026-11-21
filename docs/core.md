@@ -7,7 +7,12 @@ the rest are defined in tau-lisp in [`lib/core.tl`](../lib/core.tl) (see the
 ## Numbers
 
 Arithmetic stays in integers until a float is involved.
-Integer arithmetic that exceeds the machine integer range raises an error.
+Integers have no size limit: a result that does not fit in 64 bits becomes a
+big integer, and shrinks back when it fits again. Both kinds are the same type,
+`:int`, and the change is invisible except in speed: arithmetic on small
+integers takes a fast path. `(pow 2 100)` is `1267650600228229401496703205376`.
+Converting a big integer to a float rounds it, and an exponent too large to
+compute with raises an error.
 
 | Function | Notes |
 |---|---|

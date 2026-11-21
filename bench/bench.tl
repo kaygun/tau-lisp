@@ -37,3 +37,7 @@
 (def regex-input (apply str (map (lambda (_) "item=123; ") (range 5000))))
 (bench "regex replace (5K matches)"
        (lambda () (count (regex/replace "[0-9]+" regex-input "value"))))
+
+; Big integers: 3000! has 9131 digits, so most products here go through GMP.
+(bench "big integer factorial (3000!)"
+       (lambda () (count (str (foldl * 1 (range 1 3001))))))

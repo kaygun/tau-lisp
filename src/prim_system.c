@@ -47,7 +47,7 @@ PRIM(p_time_monotonic) { (void)a; return flt(seconds(CLOCK_MONOTONIC, "monotonic
 PRIM(p_time_sleep) {
   V *x = arg(&a, "sleep");
   if (!isnum(x)) die("sleep: expected a number, got %s", tname(x));
-  double d = x->t == T_FLT ? x->d : (double)x->i;
+  double d = num_dbl(x);
   double whole;
   double fraction = modf(d, &whole);
   double max_seconds = sizeof(time_t) <= sizeof(int) ? 2147483647.0 : 1.0e12;

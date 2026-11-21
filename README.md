@@ -16,7 +16,7 @@ of Symbolic Expressions and Their Computation by Machine" (1960).
 
 ## Build and run
 
-You need a C11 compiler, GNU Make, and the Boehm GC (`libgc`).
+You need a C11 compiler, GNU Make, the Boehm GC (`libgc`) and GMP (`libgmp`).
 
 ```sh
 make                  # build ./tau
@@ -70,8 +70,8 @@ An error can be any value. `try` catches it, with optional `catch` and
 
 ## What's included
 
-- **Language:** lexical scope, macros, quasiquote, ints and floats with
-  overflow checks, and structural equality. See the
+- **Language:** lexical scope, macros, quasiquote, integers of any size,
+  floats, and structural equality. See the
   [language reference](docs/language.md).
 - **Core library:** `cond`, `and`, `or`, `loop`, `try`, `->`, `import` and the
   everyday functions, written in tau-lisp itself in

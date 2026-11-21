@@ -131,12 +131,12 @@ PRIM(p_format) {
     case 'a': print(x, out, 0); break;
     case 's': print(x, out, 1); break;
     case 'd':
-      if (x->t != T_INT) FAIL("format: ~d needs an integer, got %s", vstr(x));
-      fprintf(out, "%ld", x->i);
+      if (!isint(x)) FAIL("format: ~d needs an integer, got %s", vstr(x));
+      print(x, out, 0);
       break;
     case 'f':
       if (!isnum(x)) FAIL("format: ~f needs a number, got %s", vstr(x));
-      fprintf(out, "%.*f", decimals < 0 ? 6 : decimals, x->t == T_FLT ? x->d : (double)x->i);
+      fprintf(out, "%.*f", decimals < 0 ? 6 : decimals, num_dbl(x));
       break;
     default: FAIL("format: unknown directive ~%c", *p);
     }

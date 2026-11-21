@@ -38,6 +38,7 @@ void print(V *x, FILE *f, int rd) {
   case T_NIL: fputs("nil", f); break;
   case T_TRUE: fputs("t", f); break;
   case T_INT: fprintf(f, "%ld", x->i); break;
+  case T_BIG: mpz_out_str(f, 10, x->z); break;
   case T_FLT: printflt(x->d, f); break;
   case T_SYM: fputs(x->sym.name, f); break;
   case T_STR: if (rd) printstr(x->str, f); else fputs(x->str, f); break;

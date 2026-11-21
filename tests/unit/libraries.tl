@@ -150,7 +150,15 @@
   (check (= [(math/crt [2 3] [3 5] [2 7]) (math/crt [1 4] [3 6]) (math/crt [1 4] [2 6]) (math/crt)]
             [[23 105] [9 12] nil [0 1]]))
   (check (= [(math/factorial 0) (math/factorial 20)] [1 2432902008176640000]))
-  (check-error (math/factorial 21))
+  (check (= (math/factorial 25) 15511210043330985984000000))
+  (check (= (math/binomial 100 50) 100891344545564193334812497256))
+  (check (= (math/isqrt (pow 10 41)) 316227766016837933199))
+  (check (= (math/mod-exp 3 (pow 10 30) (- (pow 2 89) 1)) 599468838281692422919200473))
+  (check (= (math/mod-mul (pow 2 70) (pow 3 50) 1000000007) 472798732))
+  (check (= (math/gcd (math/factorial 30) (pow 2 100)) 67108864))
+  (check (= [(math/prime? (- (pow 2 89) 1)) (math/prime? (+ (pow 2 89) 1))] [t nil]))
+  (check (= (math/crt [2 (pow 10 20)] [3 (+ (pow 10 20) 1)])
+            [10000000000000000000000000000000000000002 10000000000000000000100000000000000000000]))
   (check (= [(math/binomial 5 2) (math/binomial 5 7) (math/binomial 66 33)]
             [10 0 7219428434016265740]))
   (check (= [(math/isqrt 0) (math/isqrt 99) (math/isqrt 100) (math/isqrt 9223372036854775807)]
