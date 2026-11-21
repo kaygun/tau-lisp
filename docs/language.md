@@ -122,7 +122,7 @@ function name `f` means `(f _)`.
 
 ## Special forms
 
-There are 12 special forms; everything else is a function or a macro.
+There are 13 special forms; everything else is a function or a macro.
 
 | Form | Description |
 |---|---|
@@ -134,6 +134,7 @@ There are 12 special forms; everything else is a function or a macro.
 | `(lambda ...)`, `(macro ...)` | function and macro values |
 | `(recur e ...)` | re-enter the enclosing function with new arguments |
 | `(def name expr)` | top-level definition |
+| `(try body... (catch pat handler...) (finally cleanup...))` | catch errors; see [Errors](#errors) |
 
 These core-library macros look like special forms:
 
@@ -143,7 +144,7 @@ These core-library macros look like special forms:
 | `(and a b ...)`, `(or a b ...)` | short-circuit; returns the deciding value |
 | `(loop ((pat init) ...) body...)` | loop with pattern bindings; `recur` restarts it |
 | `(when c body...)`, `(unless c body...)` | one-armed conditionals |
-| `(-> x form ...)`, `(try ...)`, `(import ...)`, `defun`, `defun-mem`, `defmacro` | see their sections |
+| `(-> x form ...)`, `(import ...)`, `defun`, `defun-mem`, `defmacro` | see their sections |
 
 ## Pattern matching
 
@@ -251,11 +252,24 @@ whatever was given to `throw`. `try` catches it:
 (try (risky) (catch e (log e) :fallback) (finally (cleanup)))
 ```
 
-`(try body... (catch e handler...) (finally cleanup...))` evaluates `body`. If
-it raises an error, the error is bound to `e` (which may be any pattern) and
-the handler's value is returned. `finally` runs last in every case, including
-when the handler itself raises an error. Both clauses are optional. A handler
-can raise again, with `throw` or `error`, to pass the error outward.
+`(try body... (catch pat handler...) (finally cleanup...))` is a special form.
+It evaluates `body`. If that raises an error that matches the pattern `pat`,
+the handler runs with the pattern's bindings and its value is returned. An
+error that does not match passes through `try` unchanged, so
+`(catch {:code c} ...)` handles only maps with a `:code`. `finally` runs last
+in every case, including when the handler itself raises an error. Both clauses
+are optional, and a handler can raise again, with `throw` or `error`, to pass
+the error outward.
+
+The body runs while the handler is active, so it is never in tail position:
+`recur` there is an error. Without `finally`, the handler *is* in tail
+position, so it can `recur`, for example to retry:
+
+```lisp
+(defun fetch (attempt)
+  (try (download attempt)
+       (catch e (if (< attempt 3) (recur (inc attempt)) (throw e)))))
+```
 
 An uncaught error aborts the current top-level form. The REPL then continues; a script
 stops with exit status 1.

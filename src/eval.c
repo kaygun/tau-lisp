@@ -205,6 +205,54 @@ static V *hole_fn(V *f, V *a, V *env) {
     goto tail;                                                 \
   } while (0)
 
+/* ---------- try ---------- */
+int protect(V *(*fn)(void *), void *ctx, V **r) {
+  jmp_buf jb, *saved = errjmp;
+  errjmp = &jb;
+  if (setjmp(jb)) {
+    errjmp = saved;
+    return 0;
+  }
+  *r = fn(ctx);
+  errjmp = saved;
+  return 1;
+}
+
+/* (try body... (catch pat handler...) (finally cleanup...)): the parts. */
+typedef struct { V *body, *pat, *handler, *cleanup, *env; } Try;
+static Try try_parts(V *a, V *env) {
+  static V *S_catch, *S_finally;
+  if (!S_catch) { S_catch = intern("catch"); S_finally = intern("finally"); }
+  Try t = {NIL, NULL, NIL, NULL, env};
+  V **bt = &t.body;
+  for (; iscons(a); a = cdr(a)) {
+    V *f = car(a);
+    if (iscons(f) && car(f) == S_catch) {
+      if (!iscons(cdr(f))) die("try: catch needs a pattern for the error");
+      t.pat = car(cdr(f));
+      t.handler = cdr(cdr(f));
+    } else if (iscons(f) && car(f) == S_finally) {
+      t.cleanup = cdr(f);
+    } else {
+      bt = push(bt, f);
+    }
+  }
+  return t;
+}
+static V *try_body(void *t) { return eval_body(((Try *)t)->body, ((Try *)t)->env); }
+/* the body, and the handler if the body raises an error its pattern matches */
+static V *try_guarded(void *ctx) {
+  Try *t = ctx;
+  V *r, *e = t->env;
+  if (protect(try_body, t, &r)) return r;
+  if (t->pat && match(t->pat, errval, &e)) return eval_body(t->handler, e);
+  raise_value(errval);
+}
+static V *no_recur(V *r) { /* the body is never in tail position */
+  if (r->t == T_RECUR) die("recur used outside tail position");
+  return r;
+}
+
 /* ---------- eval ---------- */
 V *eval(V *x, V *env) {
   /* The function whose body this invocation is running (in tail position):
@@ -270,6 +318,25 @@ tail:
       TAIL_BODY(body);
     }
     die("no match clause for %s", vstr(val));
+  }
+  case F_TRY: {
+    /* The body runs with the handler active, so it is not in tail position.
+     * Without finally, the handler is: it runs after the error is caught. An
+     * error the catch pattern does not match passes through. */
+    Try t = try_parts(a, env);
+    V *r;
+    if (!t.cleanup) {
+      if (protect(try_body, &t, &r)) return no_recur(r);
+      V *e2 = env;
+      if (!t.pat || !match(t.pat, errval, &e2)) raise_value(errval);
+      env = e2;
+      TAIL_BODY(t.handler);
+    }
+    int ok = protect(try_guarded, &t, &r);
+    V *err = errval;
+    eval_body(t.cleanup, env);
+    if (!ok) raise_value(err);
+    return no_recur(r);
   }
   }
 

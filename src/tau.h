@@ -85,7 +85,7 @@ static inline V *boolv(int b) { return b ? TRUE : NIL; }
 
 /* special forms, dispatched by sym.form */
 enum { F_NONE, F_QUOTE, F_QQ, F_IF, F_DO, F_LET, F_LAMBDA, F_MACRO, F_DEF,
-       F_RECUR, F_MATCH };
+       F_RECUR, F_MATCH, F_TRY };
 
 /* symbols the reader, printer and evaluator compare against */
 extern V *S_quote, *S_qq, *S_unq, *S_unqs, *S_amp, *S_under, *S_when, *S_do;
@@ -148,6 +148,9 @@ V *read1(Rd *r);
 V *eval(V *x, V *env);
 V *eval_copy(V *form);             /* eval a copy, at top level: the form is unchanged */
 V *apply(V *f, V *args);
+/* Call fn(ctx), catching an error: 1 with the result in *r, or 0 with the
+ * error in errval. */
+int protect(V *(*fn)(void *), void *ctx, V **r);
 
 /* primitives: PRIM(p_foo) { ... } defines one, with its argument list a */
 #define PRIM(name) static V *name(__attribute__((unused)) V *a)

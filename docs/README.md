@@ -10,8 +10,8 @@
 
 ## Where to find a name
 
-- A **special form** (`if`, `let`, `match`, `lambda`, `recur`, `def`, ...) or a
-  **core macro** (`cond`, `loop`, `try`, `->`, `import`, ...) is in the
+- A **special form** (`if`, `let`, `match`, `lambda`, `recur`, `def`, `try`, ...) or a
+  **core macro** (`cond`, `loop`, `->`, `import`, ...) is in the
   [language reference](language.md#special-forms).
 - A **function you can use without an import** is in the
   [core functions](core.md).

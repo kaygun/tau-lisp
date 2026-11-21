@@ -73,3 +73,28 @@
   (check (= (message (lambda () (throw nil))) nil))
   (check (= (try (try (throw 1) (catch e (throw (inc e)))) (catch e e)) 2))  ; rethrow
   (check (= (try (try (error "x") (finally :ignored)) (catch e e)) "x")))  ; finally passes it on
+
+(deftest try-special-form
+  (check (= (eval-error '(def try 1)) "def: try is a special form and cannot be redefined"))
+  (check (= (eval-error '(try (error "x") (catch))) "try: catch needs a pattern for the error"))
+  (check (= [(try) (try 1 2 3) (try :v (catch e e)) (try :v (finally :ignored))] [nil 3 :v :v]))
+  ; recur in the body is not in tail position, with or without finally
+  (check (= (eval-error '((lambda (n) (try (if (= n 0) :done (recur (dec n))) (catch e :caught))) 3))
+            "recur used outside tail position"))
+  (check (= (eval-error '((lambda (n) (try (recur 1) (finally nil))) 3)) "recur used outside tail position"))
+  (check (= (try (loop ((i 0)) (if (< i 3) (recur (inc i)) i)) (catch e e)) 3))   ; a loop inside is fine
+  ; the handler is in tail position: it can recur, in constant stack space
+  (defun retry (n) (try (if (> n 0) (error "again") :ok) (catch _ (recur (dec n)))))
+  (check (= (retry 1000000) :ok))
+  ; a catch pattern that does not match lets the error through
+  (check (= (try (try (throw {:code 1}) (catch {:code c} [:inner c])) (catch e [:outer e])) [:inner 1]))
+  (check (= (try (try (throw "s") (catch {:code c} [:inner c])) (catch e [:outer e])) [:outer "s"]))
+  (check (= (try (try (throw 1) (catch 2 :two)) (catch e [:outer e])) [:outer 1]))
+  ; finally runs after a passed-through error and after a failing handler
+  (defun log-finally (thunk)
+    (let ((log (%box [])))
+      [(try (thunk log) (catch e e)) (%unbox log)]))
+  (check (= (log-finally (lambda (log) (try (throw 1) (catch 2 :two) (finally (%box-set! log [:fin])))))
+            [1 [:fin]]))
+  (check (= (log-finally (lambda (log) (try (error "a") (catch _ (error "b")) (finally (%box-set! log [:fin])))))
+            ["b" [:fin]])))

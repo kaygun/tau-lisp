@@ -125,7 +125,7 @@ void init_symbols(void) {
     {"quote", F_QUOTE}, {"quasiquote", F_QQ}, {"if", F_IF}, {"do", F_DO}, {"let", F_LET},
     {"lambda", F_LAMBDA},
     {"macro", F_MACRO}, {"def", F_DEF},
-    {"recur", F_RECUR}, {"match", F_MATCH},
+    {"recur", F_RECUR}, {"match", F_MATCH}, {"try", F_TRY},
   };
   for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) intern(forms[i].name)->sym.form = forms[i].form;
   for (int i = 0; i < SMALL_MIN + SMALL_MAX; i++) {

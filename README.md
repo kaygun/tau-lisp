@@ -73,7 +73,7 @@ An error can be any value. `try` catches it, with optional `catch` and
 - **Language:** lexical scope, macros, quasiquote, integers of any size,
   floats, and structural equality. See the
   [language reference](docs/language.md).
-- **Core library:** `cond`, `and`, `or`, `loop`, `try`, `->`, `import` and the
+- **Core library:** `cond`, `and`, `or`, `loop`, `->`, `import` and the
   everyday functions, written in tau-lisp itself in
   [`lib/core.tl`](lib/core.tl), plus C primitives such as `map`, `format` and
   `print`. Everything available without an import is listed in the

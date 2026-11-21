@@ -1,4 +1,4 @@
-/* Equality, types, output, strings, errors (try, throw, %unwind-protect), apply. */
+/* Equality, types, output, strings, errors (throw, %unwind-protect), apply. */
 #include "tau.h"
 
 /* (= a b ...) is structural equality; use == to compare numbers by value */
@@ -26,29 +26,13 @@ PRIM(p_apply) {
 /* ---------- errors ---------- */
 /* Call (f), catching errors: 1 with *r set if it returned, 0 if it raised one
  * (left in errval). */
-static int protect(V *f, V **r) {
-  jmp_buf jb, *saved = errjmp;
-  errjmp = &jb;
-  if (setjmp(jb)) {
-    errjmp = saved;
-    return 0;
-  }
-  *r = apply(f, NIL);
-  errjmp = saved;
-  return 1;
-}
-/* (%try body handler): call (body); if it raises an error, call (handler err)
- * instead. The core library's try macro is built on this and %unwind-protect. */
-PRIM(p_try) {
-  V *body = arg(&a, "%try"), *handler = arg(&a, "%try"), *r;
-  return protect(body, &r) ? r : apply(handler, cons(errval, NIL));
-}
+static V *call0(void *f) { return apply(f, NIL); }
 /* (%unwind-protect body cleanup): call (body), then (cleanup) whether body
- * returns or raises an error; an error is raised again after cleanup. The
- * finally clause of try, and with-open and with-process, are built on it. */
+ * returns or raises an error; an error is raised again after cleanup.
+ * with-open and with-process are built on it. (try is a special form.) */
 PRIM(p_unwind_protect) {
   V *body = arg(&a, "%unwind-protect"), *cleanup = arg(&a, "%unwind-protect"), *r;
-  int ok = protect(body, &r);
+  int ok = protect(call0, body, &r);
   V *err = errval;
   apply(cleanup, NIL);
   if (!ok) raise_value(err);
@@ -71,5 +55,5 @@ void init_prim_misc(void) {
   defprim("=", p_eq); defprim("type", p_type);
   defprim("print", p_print); defprim("println", p_println); defprim("str", p_str);
   defprim("error", p_error); defprim("throw", p_throw); defprim("apply", p_apply);
-  defprim("%try", p_try); defprim("%unwind-protect", p_unwind_protect);
+  defprim("%unwind-protect", p_unwind_protect);
 }

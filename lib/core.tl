@@ -49,22 +49,8 @@
 (defmacro -> (x & forms)
   `(let ((%v ,x) ,@(map (lambda (%f) (list '%v (%fill %f))) forms)) %v))
 
-; (try body... (catch e handler...) (finally cleanup...)), catch and finally
-; both optional. An error raised in body (a message string from error or an
-; internal error, or any value given to throw) is bound to e, which may be a
-; pattern, and the handler's value is returned. finally runs last, whether or
-; not an error occurred or the handler raised one.
+; try is a special form (see eval.c); import uses %clause? to spot clauses
 (defun %clause? (%f %head) (and (list? %f) (= (car %f) %head)))
-(defmacro try (& %forms)
-  (let ((%body (filter (lambda (%f) (not (or (%clause? %f 'catch) (%clause? %f 'finally)))) %forms))
-        (%catch (car (filter (%clause? _ 'catch) %forms)))
-        (%finally (car (filter (%clause? _ 'finally) %forms)))
-        (%guarded (if %catch
-                      `(%try (lambda () ,@%body) (lambda (,(car (cdr %catch))) ,@(cdr (cdr %catch))))
-                      `(do ,@%body))))
-    (if %finally
-        `(%unwind-protect (lambda () ,%guarded) (lambda () ,@(cdr %finally)))
-        %guarded)))
 
 ; ---------- small functions ----------
 (defun not (%x) (if %x nil t))
