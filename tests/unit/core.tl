@@ -67,6 +67,7 @@
   (check (= (map + [1 2 3] [10 20 30 40]) [11 22 33]))
   (check (= (map inc #{1 2}) #{2 3}))
   (check (= (filter (lambda (x) (= (mod x 2) 0)) (range 10)) '(0 2 4 6 8)))
+  (check (= [(mod -1 3) (mod 7 -3) (mod -7 -3) (mod -9 3) (mod -7.5 2)] [2 1 2 0 0.5]))
   (check (= (filter (lambda ([k v]) (> v 1)) {:a 1 :b 2 :c 3}) {:b 2 :c 3}))
   (check (= (map (lambda ([k v]) k) {:a 1}) '(:a)))
   (check (= [(foldl - 0 '(1 2 3)) (foldr - 0 '(1 2 3)) (foldr cons nil [1 2 3])] [-6 2 '(1 2 3)])))

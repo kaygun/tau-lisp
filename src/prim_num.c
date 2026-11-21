@@ -62,10 +62,15 @@ PRIM(p_quot) {
 }
 PRIM(p_mod) {
   V *x = narg(&a, "mod"), *y = narg(&a, "mod");
-  if (x->t != T_INT || y->t != T_INT) return flt(fmod(dbl(x), dbl(y)));
+  /* the result is never negative: 0 <= (mod x y) < |y| */
+  if (x->t != T_INT || y->t != T_INT) {
+    double r = fmod(dbl(x), dbl(y));
+    return flt(r < 0 ? r + fabs(dbl(y)) : r);
+  }
   if (!y->i) die("division by zero");
-  if (x->i == LONG_MIN && y->i == -1) return num(0);
-  return num(x->i % y->i);
+  if (y->i == -1) return num(0);
+  long r = x->i % y->i;
+  return num(r >= 0 ? r : y->i > 0 ? r + y->i : r - y->i);
 }
 
 /* numeric comparison chains: (< 1 2 3), mixing ints and floats freely */

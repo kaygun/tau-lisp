@@ -6,7 +6,7 @@
 
 ; Permutations of 0..n-1 are vectors: (p i) is where bead i goes.
 (defun rotation (n r) (into [] (map (lambda (i) (mod (+ i r) n)) (range n))))
-(defun reflection (n r) (into [] (map (lambda (i) (mod (+ n (- r i)) n)) (range n))))
+(defun reflection (n r) (into [] (map (lambda (i) (mod (- r i) n)) (range n))))
 
 (defun cyclic-group (n) (map (rotation n _) (range n)))
 (defun dihedral-group (n)
