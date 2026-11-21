@@ -150,3 +150,8 @@
   (check-error (range (pow 2 70)))
   (check (= (get [1 2] (pow 2 70)) nil))
   (check-error ([1 2] (pow 2 70))))
+
+(deftest module-names
+  (import mathx)
+  (check (= (mathx/tri 100) 5050))                       ; a defun-mem in a module
+  (check (= (try (eval 'tri) (catch e e)) "unbound symbol: tri")))  ; ... is qualified, not global

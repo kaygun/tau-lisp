@@ -1,8 +1,9 @@
 # Language reference
 
 The syntax and semantics of tau-lisp. The functions that are always
-available are listed in the [core functions](core.md), and the modules that
-`import` loads in the [library reference](libraries.md).
+available are listed in the [core functions](core.md); `import` and the module
+system are described in [Modules](modules.md), and the modules that ship with
+tau-lisp in the [library reference](libraries.md).
 
 ## Syntax
 
@@ -276,53 +277,24 @@ stops with exit status 1.
 
 ## Modules
 
-A module is a file of definitions. `import` loads it and binds its names:
+Code is organized in modules, loaded with `import`. They are described in
+[Modules](modules.md).
 
-```lisp
-(import mathx                                  ; names are mathx/square, mathx/answer, ...
-        (geo.shapes g)                         ; module alias: g/area, ...
-        (square (bump-square bs) :from mathx)  ; bind square, and bs for bump-square
-        (* :from mathx))                       ; bind every name mathx defines
-```
+## Names and pitfalls
 
-| Clause | Effect |
-|---|---|
-| `m` | load module `m`; use its names as `m/name` |
-| `(m alias)` | also make every `m/name` available as `alias/name` |
-| `(a (b c) ... :from m)` | bind `a` to `m/a` and `c` to `m/b` |
-| `(* :from m)` | bind every name `m` defines |
-
-- **Finding modules.** The built-in modules (listed in the
-  [library reference](libraries.md)) are compiled into the interpreter and
-  are found first. Otherwise module `m` is the file `m.tl`, and
-  `geo.shapes` is `geo/shapes.tl`. It's searched for in the directory of the
-  script being run, then the current directory, then each directory in
-  `$TAU_PATH` (colon-separated). A module is loaded once, however often it's
-  imported.
-- **What a module defines.** Its top-level `def`, `defun`, and `defmacro`
-  names. They're stored as `m/name`, and every use of them in the
-  module's code is renamed accordingly before the code runs. Quoted data is not
-  renamed. As a result:
-  - helpers stay private: a module's `sum` doesn't clash with yours unless you
-    import it;
-  - a macro's template refers to the module's own functions wherever the macro
-    is expanded;
-  - a module can define a name such as `map` without affecting other code
-    (inside that module, it hides the core `map`).
-- **Imports inside a module** bind names qualified by that module, so they
-  don't leak into the importer, and they run before the module's other forms.
-  Put them at the module's top level.
-- Imported names are bound to the values at import time.
-- Names defined by your own macros (anything other than the four forms above)
-  are not detected, and stay global.
-- **Core names are protected.** The core library is itself a module, `core`:
-  every built-in name is also available as `core/name`, and the library and all
-  modules refer to `core/...` internally. So if your code redefines `map` or
-  `reverse`, or imports a module's `map` with `(* :from m)`, your own code sees
-  the new definition, but the library and other modules keep working. (A
-  consequence: library functions print as `#<fn core/reverse>`.)
-
-## Reserved names
-
-Names starting with `%` (such as `%load-module`) are internal to the library
-and the interpreter; don't define `%` names in your own code.
+- **Reserved literals.** `nil`, `t` and `true` are literals, not variables, so
+  they cannot be bound: `(lambda (t) ...)` is a function that matches only the
+  argument `t`. Use another name, such as `tuple` or `x`.
+- **`_`** is "match anything" in a pattern and a hole in a call; it is never a
+  variable.
+- **`%` names** (such as `%load-module` or `%box`) are internal to the library
+  and the interpreter. Don't define or rely on them.
+- **Holes belong to the innermost call.** `(map (f (g _) 2) xs)` passes
+  `(g _)`, a function, to `f`; write `(map (lambda (x) (f (g x) 2)) xs)`.
+- **`cons` onto a vector** builds a dotted pair, `(0 . [1 2])`, not a longer
+  vector; use `conj`, or `seq/concat` to join sequences. See
+  [`cons` versus `conj`](core.md#cons-versus-conj).
+- **Maps and sets are unordered.** They iterate and print in hash order, the
+  same on every run but not insertion order; sort when order matters.
+- **Ints and floats are different values.** `(= 1 1.0)` is `nil`; compare
+  numbers with `==`.

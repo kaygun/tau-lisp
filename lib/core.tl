@@ -123,7 +123,7 @@
 (defun %import-form? (%f) (%clause? %f 'import))
 (defun %def-name (%f)                       ; the name a top-level form defines, or nil
   (match %f
-    ((%head %name & _) :when (and (contains? #{'def 'defun 'defmacro} %head)
+    ((%head %name & _) :when (and (contains? #{'def 'defun 'defun-mem 'defmacro} %head)
                                   (symbol? %name)) %name)
     (_ nil)))
 

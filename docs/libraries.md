@@ -1,39 +1,21 @@
 # Library reference
 
-These modules are compiled into the interpreter and loaded with `import`
-(see [Modules](language.md#modules)), for example `(import seq)` or
-`(import (sort group-by :from seq))`.
+These modules ship with the interpreter and are loaded with `import` (see
+[Modules](modules.md)), for example `(import seq)` or
+`(import (sort group-by :from seq))`. Their names are then `seq/sort`, and so
+on, unless imported by name.
 
-| Module | Contents |
-|---|---|
-| [`string`](#the-string-module) | splitting, stripping, searching and replacing in strings |
-| [`seq`](#the-seq-module) | sorting, grouping, slicing and combining sequences |
-| [`set`](#the-set-module) | set algebra, power sets, subsets and products |
-| [`math`](#the-math-module) | divisibility, modular arithmetic, binomials, primes |
-| [`io`](#the-io-module) | files, devices, pipes and processes as streams |
-| [`regex`](#the-regex-module) | POSIX extended regular expressions |
-| [`random`](#the-random-module) | pseudo-random numbers and choices |
-| [`time`](#the-time-module) | clocks, durations and sleeping |
-| [`test`](#the-test-module) | unit tests |
-
-## The `string` module
-
-| Function | Description |
-|---|---|
-| `(split s)`, `(split s sep)` | split on runs of whitespace (ignoring it at the ends), or on each `sep`: `(split "a,,b" ",")` gives `("a" "" "b")` |
-| `(strip s [chars])`, `lstrip`, `rstrip` | remove whitespace (or the given characters) from both ends, the left, or the right |
-| `(lower s)`, `(upper s)` | change the case of ASCII letters |
-| `(replace s old new)` | replace every occurrence of `old` |
-| `(join sep xs)` | the `xs`, printed as by `str`, with `sep` between them |
-| `(find s sub [start])` | the index of `sub` at or after `start`, or `nil` |
-| `(starts-with? s x)`, `(ends-with? s x)` | prefix and suffix tests |
-| `(substring s start [end])` | the bytes from `start` up to `end`; negative indices count from the end |
-| `(chars s)` | the characters, as one-character strings |
-| `(to-number s)` | an int or float, or `nil` if `s` isn't a number |
-
-Strings are byte strings: `count`, `find`, and `substring` count bytes, and
-`lower`/`upper` change ASCII letters only. `str` and `format`, in the core,
-build strings from any values, and `=` compares them.
+| Group | Module | Contents |
+|---|---|---|
+| Data | [`seq`](#the-seq-module) | sorting, grouping, slicing and combining sequences |
+| | [`set`](#the-set-module) | set algebra, power sets, subsets and products |
+| | [`math`](#the-math-module) | divisibility, modular arithmetic, binomials, primes |
+| | [`string`](#the-string-module) | splitting, stripping, searching and replacing in strings |
+| System | [`io`](#the-io-module) | files, devices, pipes and processes as streams |
+| | [`regex`](#the-regex-module) | POSIX extended regular expressions |
+| | [`random`](#the-random-module) | pseudo-random numbers and choices |
+| | [`time`](#the-time-module) | clocks, durations and sleeping |
+| Testing | [`test`](#the-test-module) | unit tests |
 
 ## The `seq` module
 
@@ -59,9 +41,8 @@ otherwise.
 (group-by (mod _ 3) (range 7))                 ; {0 [0 3 6] 1 [1 4] 2 [2 5]}
 ```
 
-The default order is that of `(compare a b)`, a core function returning -1, 0,
-or 1: numbers by value, strings and symbols alphabetically, lists, vectors,
-sets and maps by their contents, and values of different kinds by kind.
+The default order is that of [`compare`](core.md#equality-and-types), which
+orders any two values.
 
 ## The `set` module
 
@@ -109,6 +90,25 @@ Integer functions. They work on integers of any size, with fast paths for
 
 If you import `min` and `max` from both `math` and `seq` with `(* :from ...)`,
 the later import wins; import one of them by name or use the qualified forms.
+
+## The `string` module
+
+| Function | Description |
+|---|---|
+| `(split s)`, `(split s sep)` | split on runs of whitespace (ignoring it at the ends), or on each `sep`: `(split "a,,b" ",")` gives `("a" "" "b")` |
+| `(strip s [chars])`, `lstrip`, `rstrip` | remove whitespace (or the given characters) from both ends, the left, or the right |
+| `(lower s)`, `(upper s)` | change the case of ASCII letters |
+| `(replace s old new)` | replace every occurrence of `old` |
+| `(join sep xs)` | the `xs`, printed as by `str`, with `sep` between them |
+| `(find s sub [start])` | the index of `sub` at or after `start`, or `nil` |
+| `(starts-with? s x)`, `(ends-with? s x)` | prefix and suffix tests |
+| `(substring s start [end])` | the bytes from `start` up to `end`; negative indices count from the end |
+| `(chars s)` | the characters, as one-character strings |
+| `(to-number s)` | an int or float, or `nil` if `s` isn't a number |
+
+Strings are byte strings: `count`, `find`, and `substring` count bytes, and
+`lower`/`upper` change ASCII letters only. `str` and `format`, in the core,
+build strings from any values, and `=` compares them.
 
 ## The `io` module
 
@@ -181,9 +181,9 @@ for `read` is an error.
 
 | Function | Description |
 |---|---|
-| `(matches? pattern string)` | Whether the pattern occurs in the string |
-| `(find pattern string)` | First match as `[full-match capture-1 ...]`, or `nil`; unmatched optional captures are `nil` |
-| `(replace pattern string replacement)` | Replace all matches with the literal replacement string |
+| `(matches? pattern string)` | whether the pattern occurs in the string |
+| `(find pattern string)` | the first match as `[full-match capture-1 ...]`, or `nil`; unmatched optional captures are `nil` |
+| `(replace pattern string replacement)` | replace every match with the literal replacement string |
 
 `replace` does not expand capture references. Invalid patterns raise an error.
 
@@ -195,11 +195,11 @@ secrets.
 
 | Function | Description |
 |---|---|
-| `(random)` | Float in `[0, 1)` |
-| `(random-int n)` | Uniform integer in `[0, n)`; `n` must be from 1 to 2147483647 |
-| `(seed! n)` | Reset the generator from an integer seed |
-| `(choice c)` | A random element, or `nil` for an empty collection |
-| `(shuffle c)` | A shuffled vector of the collection's elements |
+| `(random)` | a float in `[0, 1)` |
+| `(random-int n)` | a uniform integer in `[0, n)`; `n` must be from 1 to 2147483647 |
+| `(seed! n)` | reset the generator from an integer seed |
+| `(choice c)` | a random element, or `nil` for an empty collection |
+| `(shuffle c)` | a shuffled vector of the collection's elements |
 
 ## The `time` module
 
@@ -207,10 +207,10 @@ Times are seconds, with fractional precision.
 
 | Function | Description |
 |---|---|
-| `(now)` | Wall clock time as seconds since the Unix epoch |
-| `(monotonic)` | Monotonic clock value, suitable for measuring durations |
-| `(sleep seconds)` | Wait for a non-negative duration |
-| `(elapsed f)` | Return `[f's-result duration]` using the monotonic clock |
+| `(now)` | wall-clock time as seconds since the Unix epoch |
+| `(monotonic)` | a monotonic clock value, for measuring durations |
+| `(sleep seconds)` | wait for a non-negative duration |
+| `(elapsed f)` | call `f` with no arguments; `[result seconds]`, timed with the monotonic clock |
 
 ## The `test` module
 
@@ -238,4 +238,5 @@ Times are seconds, with fractional precision.
 - Checks after a failing one still run; an error that escapes a test ends that
   test and is reported as its failure.
 
-The interpreter's own unit tests, `tests/unit.tl`, use this module.
+The interpreter's own tests use this module; see
+[Tests](implementation.md#tests-and-benchmarks).

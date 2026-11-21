@@ -2,7 +2,17 @@
 
 These are available everywhere without an import. Most are C primitives;
 the rest are defined in tau-lisp in [`lib/core.tl`](../lib/core.tl) (see the
-[implementation notes](implementation.md#the-core-library)).
+[implementation notes](implementation.md#the-core-library)). The special forms
+and core macros (`if`, `let`, `cond`, `loop`, `try`, ...) are in the
+[language reference](language.md#special-forms).
+
+- [Numbers](#numbers)
+- [Equality and types](#equality-and-types)
+- [Collections](#collections)
+- [Higher-order functions](#higher-order-functions)
+- [Functions and memoization](#functions-and-memoization)
+- [Output and formatting](#output-and-formatting)
+- [Evaluation and errors](#evaluation-and-errors)
 
 ## Numbers
 
@@ -32,9 +42,11 @@ compute with raises an error.
 - `(= a b ...)` is structural equality. Sets and maps compare without regard to
   order. Ints and floats are never `=`: `(= 1 1.0)` is `nil`. Use `==` for
   numbers.
-- `(compare a b)` gives -1, 0, or 1, ordering any two values (see
-  [the `seq` module](libraries.md#the-seq-module)); `sort` uses it by default.
-- `(not x)`, `(atom? x)`, `(identity x)`
+- `(compare a b)` gives -1, 0, or 1, ordering any two values: numbers by
+  value (an int before an equal float, NaN last), strings and symbols
+  alphabetically, collections by their contents, and values of different kinds
+  by kind. `seq/sort` uses it by default.
+- `(not x)`, `(atom? x)` (anything but a non-empty list)
 - Type predicates: `number?`, `string?`, `symbol?`, `list?` (a non-empty
   list; `nil` is not one), `vector?`, `set?`, `map?`, `fn?`
 - `(type x)` returns a keyword: `:nil :bool :int :float :symbol :string :list
@@ -59,6 +71,9 @@ compute with raises an error.
 | `(into to from)` | `conj` every element of `from` onto `to`: `(into #{} [1 1 2])` gives `#{1 2}` |
 | `(range end)`, `(range start end [step])` | list of integers |
 
+Maps and sets iterate (and print) in **hash order**, not insertion order:
+`{:a 1 :b 2}` may print as `{:b 2 :a 1}`. The order is the same on every run.
+
 ### `cons` versus `conj`
 
 `cons` always builds a pair, whatever its second argument is, so `car` and
@@ -77,7 +92,7 @@ On lists, `conj` is `cons` with the arguments flipped (and it accepts several
 elements). Use `cons` to build lists and code, and `conj` in code that works
 on any collection, for example `(foldl conj #{} xs)`.
 
-### Higher-order functions
+## Higher-order functions
 
 | Function | Description |
 |---|---|
@@ -85,10 +100,6 @@ on any collection, for example `(foldl conj #{} xs)`.
 | `(filter pred c [:type t])` | keep the elements where `pred` is true |
 | `(foldl f init c)` | `(f (f (f init x1) x2) x3)` |
 | `(foldr f init c)` | `(f x1 (f x2 (f x3 init)))` |
-| `(apply f a ... coll)` | call `f` with the spread arguments |
-
-Maps and sets iterate (and print) in **hash order**, not insertion order:
-`{:a 1 :b 2}` may print as `{:b 2 :a 1}`. The order is the same on every run.
 
 `map` and `filter` keep the shape of their (first) collection: lists stay
 lists, vectors stay vectors, sets stay sets. A map is traversed as `[k v]`
@@ -107,7 +118,13 @@ anywhere after the function.
 (foldr cons nil [1 2 3])                       ; (1 2 3)
 ```
 
-### Memoization
+## Functions and memoization
+
+| Function | Description |
+|---|---|
+| `(apply f a ... coll)` | call `f` with the `a`s and then the elements of `coll` as arguments |
+| `(identity x)` | `x` |
+| `(memoize f)` | `f` with a cache; see below |
 
 `(memoize f)` returns a function that computes `f` once for each list of
 arguments and then returns the stored result (including `nil`). `defun-mem`
@@ -121,7 +138,7 @@ defines a memoized function; its recursive calls go through the cache:
 Only memoize pure functions. The cache is kept inside the function value, is
 never visible to other code, and lasts as long as the function does.
 
-## Output and strings
+## Output and formatting
 
 | Function | Description |
 |---|---|
@@ -152,7 +169,12 @@ Too few or too many arguments, or an unknown directive, is an error.
 String functions such as `split`, `strip` and `join` are in the
 [`string` module](libraries.md#the-string-module).
 
-Values that have no literal syntax print in angle brackets: `#<fn name>` for
+### How values print
+
+`print` and `~s` write a value so that the reader reads it back: strings in
+quotes with escapes, and collections with their literal syntax. Floats always
+show a decimal point or exponent (`2.0`, `1e+30`), so they read back as
+floats. Values that have no literal syntax print in angle brackets: `#<fn name>` for
 functions, built-in or not (`#<fn anonymous>` for an unnamed one; a module
 function that is an alias of a primitive prints with the primitive's name,
 e.g. `string/split` as `#<fn %str-split>`), `#<macro name>`, and

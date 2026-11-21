@@ -1,6 +1,14 @@
 # Implementation notes
 
-How the interpreter is put together. Memory is managed by the Boehm GC.
+How the interpreter is put together: about 2,100 lines of C in `src/` and
+400 of tau-lisp in `lib/`. Memory is managed by the Boehm GC, and big integers
+use GMP.
+
+- [The core library](#the-core-library)
+- [Data representation](#data-representation)
+- [Evaluation](#evaluation)
+- [Source layout](#source-layout)
+- [Tests and benchmarks](#tests-and-benchmarks)
 
 ## The core library
 
@@ -64,6 +72,24 @@ to `lib/` adds a built-in module.
   are dispatched on an id stored in their symbol, and symbols are interned in a
   hash table.
 
+## Evaluation
+
+- **`eval`** is a loop over a `switch`: every form in tail position (the
+  branches of `if`, the last form of a body, a function call) jumps back to
+  the top instead of recursing, which is what makes tail calls run in constant
+  stack space. `recur` re-enters the current function the same way; a `recur`
+  that reaches anything other than a tail position comes back as a `T_RECUR`
+  value and is reported as an error.
+- **Macros** displace their call: the expansion is written over the calling
+  form, so a call site expands once. `eval` of a quoted form works on a copy
+  (`eval_copy`), so data the program holds is never changed.
+- **Errors** are raised with `longjmp` to the innermost handler, carrying the
+  error value in `errval`. `protect` (in `eval.c`) sets a handler and calls a
+  function; `try` and `%unwind-protect` use it, and the top level in `main.c`
+  sets its own handler for each form. Because the handler
+  is a C frame, a `try` body cannot be in tail position, while its catch
+  handler, which runs after the error is caught, can.
+
 ## Source layout
 
 | File | Contents |
@@ -73,22 +99,34 @@ to `lib/` adds a built-in module.
 | `hamt.c` | hash tries for maps and sets, value hashing |
 | `print.c` | printer |
 | `read.c` | reader |
-| `eval.c` | environments, patterns, quasiquote, special forms (including `try`), macro expansion, holes, `recur`, eval/apply |
-| `prim_num.c` | numbers, and `%mod-mul` / `%mod-exp` for the `math` module |
+| `eval.c` | environments, patterns, quasiquote, special forms, `try` and `protect`, macro expansion, holes, `recur`, eval/apply |
+| `prim_num.c` | numbers, with GMP fallbacks; `%mod-mul`, `%mod-exp` and `%isqrt` for the `math` module |
 | `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl`, `compare`, sorting |
 | `prim_misc.c` | equality, types, output, errors (`throw`, `%unwind-protect`), `apply`, boxes for `memoize` |
-| `prim_io.c` | streams over files, devices and processes |
+| `prim_io.c` | streams over files, devices and processes; their errors |
 | `prim_str.c` | `format`, and string functions for the `string` module |
 | `prim_system.c` | POSIX time, pseudo-random, and regular-expression primitives |
 | `main.c` | REPL, file runner, `read-file`, `eval`, `symbol`, module search, loading the core library |
-| `../lib/core.tl` | the core library, in tau-lisp |
-| `../lib/io.tl` | the built-in `io` module |
-| `../lib/string.tl` | the built-in `string` module |
-| `../lib/seq.tl`, `../lib/test.tl` | the built-in `seq` and `test` modules |
-| `../lib/set.tl`, `../lib/math.tl` | the built-in `set` and `math` modules |
-| `../lib/random.tl`, `../lib/time.tl`, `../lib/regex.tl` | pseudo-random, time, and regular-expression modules |
+In `lib/`, `core.tl` is the core library and each other file is the built-in
+module of the same name. The modules that wrap system facilities (`io`,
+`string`, `regex`, `random`, `time`) are thin layers over `%`-named primitives;
+`seq`, `set`, `math` and `test` are mostly tau-lisp.
 
-## Benchmarks
+## Tests and benchmarks
+
+`make test` runs two kinds of test:
+
+| File | What it checks |
+|---|---|
+| `tests/unit.tl` | the unit suites in `tests/unit/` (`core`, `collections`, `libraries`, `io`, `errors`), written with the [`test` module](libraries.md#the-test-module); values and exact error messages |
+| `tests/test.tl` | printed output, module loading, I/O and uncaught errors, compared line by line with `tests/expected.txt` |
+
+To add unit tests, add a `deftest` to the suite that fits, or create a new file
+`tests/unit/name.tl` that imports `deftest` and `check` from `test`, and add
+`unit.name` to the import in `tests/unit.tl`. Behaviour that can only be seen
+in printed output goes in `tests/test.tl`, with its output added to
+`tests/expected.txt`. `tests/mathx.tl` and `tests/geo/` are modules that the
+tests import. Scratch files go in `build/`.
 
 `make bench` runs `bench/bench.tl`; each workload reports the median of three
 monotonic-clock measurements and its result.

@@ -70,49 +70,26 @@ An error can be any value. `try` catches it, with optional `catch` and
 
 ## What's included
 
-- **Language:** lexical scope, macros, quasiquote, integers of any size,
-  floats, and structural equality. See the
-  [language reference](docs/language.md).
-- **Core library:** `cond`, `and`, `or`, `loop`, `->`, `import` and the
-  everyday functions, written in tau-lisp itself in
-  [`lib/core.tl`](lib/core.tl), plus C primitives such as `map`, `format` and
-  `print`. Everything available without an import is listed in the
-  [core functions](docs/core.md).
-- **Modules:** these ship with the interpreter and load with `import`. See the
-  [library reference](docs/libraries.md).
-
-  | Module | Contents |
-  |---|---|
-  | `seq` | `sort`, `group-by`, `take`, `zip`, `distinct`, and other sequence functions |
-  | `set` | `union`, `intersection`, `difference`, `power-set`, `subsets`, `product` |
-  | `math` | `gcd`, `mod-exp`, `crt`, `binomial`, `prime?`, `prime-factors`, ... |
-  | `string` | `split`, `strip`, `replace`, `join`, `substring`, ... |
-  | `io` | files, devices and pipes as text or byte streams; `with-open`, `with-process` |
-  | `regex` | POSIX extended regular expressions |
-  | `random` | pseudo-random numbers, `choice`, `shuffle` |
-  | `time` | wall-clock and monotonic time, `sleep` |
-  | `test` | `deftest`, `check`, `run-tests` |
-
-## Examples
-
-The [example index](examples/README.md) groups the programs as follows:
-
-- a language tour: matching, macros, modules and backtracking
-- the libraries and I/O
-- graph algorithms: connected components, simple paths, maximal cliques,
-  spanning forests, maximum flow, minimum cut and planarity
-- number theory and combinatorics: the Möbius function, points on elliptic
-  curves, graph counting with Burnside's lemma, necklaces and bracelets by
-  Pólya counting, partition numbers, chromatic polynomials, primality tests,
-  Latin squares and De Bruijn sequences
-- a natural-deduction prover
-
-Run any of them with `./tau examples/name.tl`.
+- **The language:** lexical scope, pattern matching, macros, quasiquote,
+  integers of any size, floats, persistent collections, `try` with
+  pattern-matched `catch`, and tail calls in constant space.
+- **The core library:** everyday functions available without an import, partly
+  in C and partly in tau-lisp ([`lib/core.tl`](lib/core.tl)).
+- **Modules:** `seq`, `set`, `math` and `string` for data; `io`, `regex`,
+  `random` and `time` for the system; and `test` for unit tests.
 
 ## Documentation
 
-The [documentation index](docs/README.md) lists the references and explains
-where to look up a name.
+| Document | Read it for |
+|---|---|
+| [Language reference](docs/language.md) | syntax, definitions, holes and `->`, special forms, patterns, scope, tail calls, errors, and pitfalls |
+| [Core functions](docs/core.md) | everything available without an import |
+| [Modules](docs/modules.md) | importing modules, and writing your own |
+| [Library reference](docs/libraries.md) | the modules that ship with tau-lisp |
+| [Implementation notes](docs/implementation.md) | how the interpreter works, the source files, and the tests |
+| [Examples](examples/README.md) | programs from a language tour to graph algorithms, number theory and a theorem prover |
+
+The [documentation index](docs/README.md) also says where to look up a name.
 
 ## Repository layout
 
@@ -120,9 +97,6 @@ where to look up a name.
 |---|---|
 | `src/` | the interpreter: reader, evaluator, printer, hash tries, primitives |
 | `lib/` | the core library and the built-in modules, compiled into `./tau` |
-| `docs/` | the language, core-function and library references, and implementation notes |
+| `docs/` | the documentation listed above |
 | `examples/` | example programs |
 | `tests/`, `bench/` | the test suites and the benchmarks |
-
-How the interpreter represents values, environments, vectors and hash tries is
-described in the [implementation notes](docs/implementation.md).
