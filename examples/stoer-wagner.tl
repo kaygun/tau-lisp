@@ -12,10 +12,11 @@
 
 (defun union (a b) (foldl conj a b))
 (defun difference (a b) (foldl disj a b))
-(defun intersection (a b) (filter (lambda (x) (contains? b x)) a))
 
-(defun graph-vertices (graph)
-  (foldl (lambda (vs [edge _]) (union vs edge)) #{} graph))
+(defun graph-vertices (graph) (foldl union #{} (keys graph)))
+
+; A supervertex is a set of original vertices; an original vertex is not.
+(defun as-set (v) (if (set? v) v #{v}))
 
 ; Weight of the cut separating v from every other current vertex.
 (defun cut-weight (graph v)
@@ -27,10 +28,11 @@
 ; each following vertex maximizes its total edge weight to the growing set A.
 ; Returns the final two vertices (s, t) in phase order.
 (defun minimum-cut-phase (graph)
-  (let ((vertices (seq (graph-vertices graph))))
+  (let ((vertices (graph-vertices graph))
+        (start (car (seq vertices))))
     (when (< (count vertices) 2) (error "minimum-cut-phase: graph needs two vertices"))
-    (loop ((order [(get vertices 0)])
-           (remaining (difference (graph-vertices graph) #{(get vertices 0)})))
+    (loop ((order [start])
+           (remaining (disj vertices start)))
       (if (= remaining #{})
           [(get order (- (count order) 2)) (get order (- (count order) 1))]
           (let ((chosen
@@ -39,10 +41,7 @@
                     (let ((score (foldl (lambda (n a)
                                           (+ n (get graph #{v a} 0)))
                                         0 order)))
-                      (if (or (= best nil)
-                              (> score (get best 1)))
-                          [v score]
-                          best)))
+                      (if (or (= best nil) (> score (get best 1))) [v score] best)))
                   nil (seq remaining))))
             (recur (conj order (get chosen 0))
                    (disj remaining (get chosen 0))))))))
@@ -50,7 +49,7 @@
 ; Contract a and b into the set of their original vertices. Parallel edges
 ; are added; self-loops disappear.
 (defun shrink-graph (graph a b)
-  (let ((merged (union (if (set? a) a #{a}) (if (set? b) b #{b}))))
+  (let ((merged (union (as-set a) (as-set b))))
     (foldl
      (lambda (out [edge weight])
        (let ((has-a (contains? edge a))
@@ -77,7 +76,7 @@
                 (weight (cut-weight current last-v))
                 (next (shrink-graph current s last-v)))
             (if (< weight best-weight)
-                (recur weight (if (set? last-v) last-v #{last-v}) next)
+                (recur weight (as-set last-v) next)
                 (recur best-weight best-side next)))))))
 
 (println "minimum cut:" (stoer-wagner G))

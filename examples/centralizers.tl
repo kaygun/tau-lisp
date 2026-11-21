@@ -2,7 +2,7 @@
 ; permutations by cycle shape. A permutation's centralizer determines how many
 ; permutations have that shape; its action on K_n's edges determines the
 ; number of fixed graphs.
-(import (concat mapcat frequencies :from seq))
+(import (concat mapcat frequencies repeat sum :from seq))
 
 (defun difference (a b) (foldl disj a b))
 
@@ -13,7 +13,7 @@
 (defun partitions-fixed (n k)
   (cond ((< n k) nil)
         ((= k 1) (list [n]))
-        ((= n k) (list (into [] (map (lambda (_) 1) (range n)))))
+        ((= n k) (list (into [] (repeat n 1))))
         (else
          (concat (map (lambda (part) (conj part 1))
                       (partitions-fixed (dec n) (dec k)))
@@ -43,7 +43,7 @@
          1 (frequencies parts)))
 
 (defun number-of-permutations (parts)
-  (/ (factorial (foldl + 0 parts)) (centralizer-size parts)))
+  (/ (factorial (sum parts)) (centralizer-size parts)))
 
 (defun complete-graph-edges (n)
   (foldl (lambda (edges i)
@@ -51,9 +51,8 @@
                   edges (range (inc i) (inc n))))
          #{} (range 1 n)))
 
-(defun permute-edge (perm edge)
-  (let ((a (get perm (dec (get edge 0))))
-        (b (get perm (dec (get edge 1)))))
+(defun permute-edge (perm [i j])
+  (let ((a (perm (dec i))) (b (perm (dec j))))
     (if (< a b) [a b] [b a])))
 
 ; The orbit of one edge under the permutation action.

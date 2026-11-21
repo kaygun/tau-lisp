@@ -9,37 +9,26 @@
 
 (defun union (a b) (foldl conj a b))
 
-; Remove v and every incident edge, while retaining the other vertices.
-(defun remove-edges (v graph)
-  (foldl (lambda (out [vertex neighbors])
-           (if (= vertex v)
-               out
-               (assoc out vertex (disj neighbors v))))
+; Remove vertex v and every edge into it.
+(defun remove-vertex (v graph)
+  (foldl (lambda (out [u ns]) (if (= u v) out (assoc out u (disj ns v))))
          {} graph))
 
-; Extend each partial path by a, then recursively follow each neighbor after
-; removing a. Removing visited vertices makes every returned path simple.
-(defun all-paths-from (a b graph partial-paths)
-  (let ((extended (map (lambda (path) (conj path a)) partial-paths)))
-    (cond ((= a b) (into #{} extended))
-          ((not (contains? graph a)) #{})
-          (else
-           (let ((smaller (remove-edges a graph)))
-             (foldl
-              (lambda (paths neighbor)
-                (union paths (all-paths-from neighbor b smaller extended)))
-              #{} (get graph a)))))))
+; Every simple path from a to b, each prefixed by path. Removing a before
+; recursing keeps the paths simple.
+(defun paths-from (a b graph path)
+  (let ((path (conj path a)))
+    (if (= a b)
+        #{path}
+        (let ((smaller (remove-vertex a graph)))
+          (foldl (lambda (paths n) (union paths (paths-from n b smaller path)))
+                 #{} (get graph a #{}))))))
 
-(defun all-paths (a b graph)
-  (all-paths-from a b graph #{[]}))
+(defun all-paths (a b graph) (paths-from a b graph []))
 
-; A complete graph on vertices 0 through n-1.
 (defun complete-graph (n)
-  (foldl (lambda (graph vertex)
-           (assoc graph vertex
-                  (foldl (lambda (neighbors other)
-                           (if (= vertex other) neighbors (conj neighbors other)))
-                         #{} (range n))))
+  (foldl (lambda (graph v)
+           (assoc graph v (into #{} (filter (lambda (u) (not (= u v))) (range n)))))
          {} (range n)))
 
 (println (all-paths 0 5 G))

@@ -7,15 +7,11 @@
 
 (defun union (a b) (foldl conj a b))
 (defun intersection (a b) (filter (lambda (x) (contains? b x)) a))
-(defun difference (a b) (foldl disj a b))
 
-(defun vertices (graph)
-  (foldl (lambda (vs edge) (union vs edge)) #{} graph))
+(defun vertices (graph) (foldl union #{} graph))
 
 (defun neighbors (vertex graph)
-  (foldl (lambda (ns edge)
-           (cond ((contains? edge vertex) (union ns (difference edge #{vertex})))
-                 (else ns)))
+  (foldl (lambda (ns edge) (if (contains? edge vertex) (union ns (disj edge vertex)) ns))
          #{} graph))
 
 ; Bron-Kerbosch without pivoting. P contains candidates, X contains vertices

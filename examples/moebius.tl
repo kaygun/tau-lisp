@@ -3,14 +3,16 @@
 ; which follows from sum_{m<=n} sum_{q|m} mu(q) = 1.
 ; The table of earlier values is threaded through as a vector:
 ; (mus k) holds mu(k+1).
+(import seq (sum :from seq))
 
 (defun next-mu (mus)
-  (let ((n (+ (count mus) 1)))
-    (- 1 (foldl (lambda (acc q) (+ acc (* (quot n q) (mus (- q 1)))))
-                0 (range 1 n)))))
+  (let ((n (inc (count mus))))
+    (- 1 (sum (map (lambda (q) (* (quot n q) (mus (dec q)))) (range 1 n))))))
 
 (defun moebius-table (n)
   (loop ((mus [1]))
     (if (>= (count mus) n) mus (recur (conj mus (next-mu mus))))))
 
-(println (moebius-table 3000))
+(def mus (moebius-table 1000))
+(println "mu(1..30):" (seq/take 30 mus))
+(println "Mertens M(1000):" (sum mus))

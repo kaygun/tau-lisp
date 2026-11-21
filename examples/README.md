@@ -24,7 +24,7 @@ later sections use the same features on larger problems.
 |---|---|
 | [strings.tl](strings.tl) | formatting, parsing a config file, and the `string` module |
 | [libraries.tl](libraries.tl) | random values, timing, regular expressions, and the `seq` functions |
-| [io.tl](io.tl) | files, processes, and text and byte streams. It takes an optional prefix for its scratch files: `./tau examples/io.tl /tmp/` |
+| [io.tl](io.tl) | files, processes, and text and byte streams. It takes an optional prefix for its scratch files: `./tau examples/io.tl /tmp/my-run` |
 
 ## Graph algorithms
 

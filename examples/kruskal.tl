@@ -1,34 +1,28 @@
 ; Randomized Kruskal for an undirected, unweighted graph. Each edge is a set
-; containing its two endpoints. The result is a spanning forest.
-(import random)
+; containing its two endpoints. Taking the edges in random order and keeping
+; each one that joins two different trees gives a random spanning forest.
+(import random (any? :from seq))
 
 (def G #{#{0 1} #{1 2} #{1 3} #{2 3}
         #{0 4} #{4 5} #{3 5} #{0 5}})
 
-(defun union (a b) (foldl conj a b))
-(defun intersection (a b) (filter (lambda (x) (contains? b x)) a))
-(defun subset? (a b) (foldl (lambda (ok x) (and ok (contains? b x))) t a))
+; The vertices connected to v in forest: grow the set by every edge that
+; touches it until nothing changes.
+(defun reachable (v forest)
+  (loop ((seen #{v}))
+    (let ((grown (foldl (lambda (s e) (if (any? (contains? s _) e) (into s e) s))
+                        seen forest)))
+      (if (= grown seen) seen (recur grown)))))
 
-; Follow all already-connected components touched by path. If an edge lies
-; entirely inside the accumulated vertices, adding path would close a cycle.
-(defun creates-cycle? (path graph)
-  (loop ((edges (seq graph)))
-    (if (= edges nil)
-        nil
-        (let ((edge (car edges)))
-          (if (= (intersection path edge) #{})
-              (recur (cdr edges))
-              (if (subset? edge path)
-                  t
-                  (creates-cycle? (union path edge) (disj graph edge))))))))
+; Adding edge closes a cycle when its endpoints are already connected.
+(defun creates-cycle? (edge forest)
+  (let (([u v] (into [] edge)))
+    (contains? (reachable u forest) v)))
 
 (defun kruskal (graph)
-  (loop ((remaining (into [] graph)) (tree #{}))
-    (if (= remaining [])
-        tree
-        (let ((edge (random/choice remaining)))
-          (recur (into [] (filter (lambda (candidate) (not (= candidate edge))) remaining))
-                 (if (creates-cycle? edge tree) tree (conj tree edge)))))))
+  (foldl (lambda (forest edge)
+           (if (creates-cycle? edge forest) forest (conj forest edge)))
+         #{} (random/shuffle graph)))
 
 (random/seed! 42)
 (def tree (kruskal G))
