@@ -93,9 +93,22 @@ An error can be any value. `try` catches it, with optional `catch` and
 
 ## Examples
 
-The [example index](examples/README.md) lists short programs on matching,
-macros, modules, strings and I/O. It also includes a natural-deduction prover
-(`examples/prover.tl`). Run any of them with `./tau examples/name.tl`.
+The [example index](examples/README.md) groups the programs as follows:
+
+- a language tour: matching, macros, modules and backtracking
+- the libraries and I/O
+- graph algorithms: connected components, simple paths, maximal cliques,
+  spanning forests, maximum flow and minimum cut
+- number theory and combinatorics: the Möbius function, points on elliptic
+  curves, and graph counting with Burnside's lemma
+- a natural-deduction prover
+
+Run any of them with `./tau examples/name.tl`.
+
+## Documentation
+
+The [documentation index](docs/README.md) lists the references and explains
+where to look up a name.
 
 ## Repository layout
 

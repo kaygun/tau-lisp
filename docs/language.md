@@ -277,8 +277,9 @@ A module is a file of definitions. `import` loads it and binds its names:
 | `(a (b c) ... :from m)` | bind `a` to `m/a` and `c` to `m/b` |
 | `(* :from m)` | bind every name `m` defines |
 
-- **Finding modules.** Built-in modules (currently `io`, `string`, `seq`, `test`, `random`, `time` and `regex`) are compiled into the
-  interpreter and found first. Otherwise module `m` is the file `m.tl`, and
+- **Finding modules.** The built-in modules (listed in the
+  [library reference](libraries.md)) are compiled into the interpreter and
+  are found first. Otherwise module `m` is the file `m.tl`, and
   `geo.shapes` is `geo/shapes.tl`. It's searched for in the directory of the
   script being run, then the current directory, then each directory in
   `$TAU_PATH` (colon-separated). A module is loaded once, however often it's
