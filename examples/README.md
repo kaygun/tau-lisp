@@ -48,6 +48,9 @@ thread the state of each algorithm through `loop` and function arguments.
 | [moebius.tl](moebius.tl) | the Möbius function from its additive recursion, with the table of values passed through `loop` |
 | [elliptic-curves.tl](elliptic-curves.tl) | modular exponentiation, the Legendre symbol, and counting the points of a curve over a finite field |
 | [centralizers.tl](centralizers.tl) | counts unlabeled simple graphs from permutation cycle types and Burnside's lemma |
+| [polya.tl](polya.tl) | Pólya counting: necklaces and bracelets from the cycle index of the cyclic and dihedral groups, checked against the totient formula |
+| [partitions.tl](partitions.tl) | partition numbers from Euler's pentagonal recurrence, checked against a second recurrence and Ramanujan's congruence mod 5 |
+| [chromatic.tl](chromatic.tl) | chromatic polynomials by deletion and contraction, with polynomials as coefficient vectors; includes the Petersen graph |
 
 ## A larger program
 

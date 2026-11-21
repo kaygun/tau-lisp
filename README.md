@@ -100,7 +100,8 @@ The [example index](examples/README.md) groups the programs as follows:
 - graph algorithms: connected components, simple paths, maximal cliques,
   spanning forests, maximum flow and minimum cut
 - number theory and combinatorics: the Möbius function, points on elliptic
-  curves, and graph counting with Burnside's lemma
+  curves, graph counting with Burnside's lemma, necklaces and bracelets by
+  Pólya counting, partition numbers, and chromatic polynomials
 - a natural-deduction prover
 
 Run any of them with `./tau examples/name.tl`.
