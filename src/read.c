@@ -33,6 +33,7 @@ static V *readseq(Rd *r, int close, int dotted) {
     if (strchr(")]}", c)) die("mismatched '%c' on line %d", c, r->line);
     V *x = read1(r);
     if (dotted && x->t == T_SYM && !strcmp(x->sym.name, ".")) {
+      if (head == NIL) die("bad dotted list on line %d", r->line); /* (. x) */
       *tail = read1(r);
       if (skipws(r) != close) die("bad dotted list on line %d", r->line);
       getc(r->f);

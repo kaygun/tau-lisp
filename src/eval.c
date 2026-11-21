@@ -38,7 +38,10 @@ static int match_in(V *p, V *v, V **env, V *base) {
   case T_CONS:
     if (car(p) == S_quote) return equal(car(cdr(p)), v);
     for (; iscons(p); p = cdr(p)) {
-      if (car(p) == S_amp) return match_in(car(cdr(p)), v, env, base);
+      if (car(p) == S_amp) {
+        if (!iscons(cdr(p)) || cdr(cdr(p)) != NIL) die("& must be followed by exactly one pattern");
+        return match_in(car(cdr(p)), v, env, base);
+      }
       if (!iscons(v) || !match_in(car(p), car(v), env, base)) return 0;
       v = cdr(v);
     }
@@ -48,7 +51,7 @@ static int match_in(V *p, V *v, V **env, V *base) {
     int i;
     for (i = 0; i < p->vec.n; i++) {
       if (p->vec.e[i] == S_amp) {
-        if (i + 1 >= p->vec.n) die("& must be followed by a pattern");
+        if (i + 2 != p->vec.n) die("& must be followed by exactly one pattern");
         int n = v->vec.n > i ? v->vec.n - i : 0;
         V *rest = coll(T_VEC, n);
         memcpy(rest->vec.e, v->vec.e + i, sizeof(V *) * (size_t)n);

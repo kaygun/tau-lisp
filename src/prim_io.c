@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -27,9 +28,12 @@ static V *stream(FILE *f, const char *name, int pid, FILE *err, int binary) {
   return s;
 }
 
-static int close_stream(V *s) { /* a process's exit status, 0 for a file */
+/* A process's exit status, 0 for a file. *err is set to the errno of a
+ * failed fclose (a final write that did not succeed), or 0. */
+static int close_stream(V *s, int *err) {
+  *err = 0;
   if (!s->io.f) return s->io.status;
-  fclose(s->io.f);
+  if (fclose(s->io.f) != 0) *err = errno;
   s->io.f = NULL;
   int status = 0;
   if (s->io.pid > 0 && waitpid(s->io.pid, &status, 0) > 0)
@@ -40,7 +44,8 @@ static int close_stream(V *s) { /* a process's exit status, 0 for a file */
 static void finalize(void *obj, void *data) {
   (void)data;
   V *s = obj;
-  close_stream(s);
+  int err;
+  close_stream(s, &err); /* nobody to report an error to */
   if (s->io.err) fclose(s->io.err);
 }
 static V *owned(V *s) { GC_register_finalizer(s, finalize, NULL, NULL, NULL); return s; }
@@ -143,6 +148,7 @@ PRIM(p_spawn) {
     if (how == intern(":merge")) dup2(theirs, 2);
     if (err) dup2(fileno(err), 2);
     close(theirs);
+    signal(SIGPIPE, SIG_DFL); /* the interpreter ignores it; the command should not */
     execvp(argv[0], (char **)argv);
     fprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
     _exit(127); /* exec failed: the usual "command not found" status */
@@ -157,7 +163,11 @@ PRIM(p_close) { /* closing again returns the same status */
   V *s = stream_arg(&a, "close", ANY);
   if (s->io.f && (s->io.f == stdin || s->io.f == stdout || s->io.f == stderr))
     die("close: %s is a standard stream and cannot be closed", s->io.name);
-  return num(close_stream(s));
+  int err, status = close_stream(s, &err);
+  /* A file whose buffered data could not be written is an error. A process
+   * that stopped reading its input (EPIPE) reports through its exit status. */
+  if (err && !(s->io.pid > 0 && err == EPIPE)) die("close: %s: %s", s->io.name, strerror(err));
+  return num(status);
 }
 
 /* up to limit bytes from f (all of the rest if limit is negative), as a fresh
@@ -190,7 +200,8 @@ PRIM(p_read_all) { /* the rest of a text stream as one string */
 }
 PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or nil at the end */
   V *s = stream_arg(&a, "read", 1);
-  long want = iscons(a) ? iarg(&a, "read") : -1;
+  long want = -1; /* all of it */
+  if (iscons(a) && (want = iarg(&a, "read")) < 0) die("read: byte count must be non-negative, got %ld", want);
   if (want > INT_MAX) die("read: %ld bytes are more than a vector can hold", want);
   size_t len;
   unsigned char *buf = (unsigned char *)slurp(s->io.f, want, &len);
@@ -217,7 +228,11 @@ PRIM(p_write_bytes) { /* (%io-write-bytes s bytes) on a binary stream */
   }
   return NIL;
 }
-PRIM(p_flush) { fflush(stream_arg(&a, "flush", ANY_OPEN)->io.f); return NIL; }
+PRIM(p_flush) {
+  V *s = stream_arg(&a, "flush", ANY_OPEN);
+  if (fflush(s->io.f) != 0) die("flush: %s: %s", s->io.name, strerror(errno));
+  return NIL;
+}
 PRIM(p_errors) { /* what a process wrote to stderr with :stderr :separate, so far */
   V *s = stream_arg(&a, "errors", ANY);
   if (!s->io.err) return str("");

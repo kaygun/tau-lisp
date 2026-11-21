@@ -168,6 +168,13 @@ kind of stream is an error that names the right operation.
 
 Devices are opened like files, e.g. `(open "/dev/null" :write)`.
 
+**Errors.** Writes are buffered, so a write that fails (a full disk, or
+`/dev/full`) may only be reported by `flush` or `close`. Both raise an error
+then; `close` still closes the stream. Writing to a process that has exited
+raises `write: cmd: Broken pipe` rather than stopping the interpreter, and the
+process's exit status is still available from `close`. A negative byte count
+for `read` is an error.
+
 ## The `regex` module
 
 `regex` uses POSIX extended regular expressions over byte strings.

@@ -156,7 +156,7 @@ These core-library macros look like special forms:
 | `42`, `"s"`, `:kw`, `nil`, `t` | an equal value |
 | `'sym`, `'(a b)` | the quoted value |
 | `(p1 p2)` | a list of exactly two elements |
-| `(p1 & rest)`, `(p1 . rest)` | a list of at least one element; `rest` gets the tail |
+| `(p1 & rest)`, `(p1 . rest)` | a list of at least one element; `rest` gets the tail. Exactly one pattern follows `&` |
 | `[p1 p2]`, `[p1 & rest]` | a vector; `rest` is bound to a vector |
 | `{:k p ...}` | a map that contains each listed key, with each value matching its pattern |
 

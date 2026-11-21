@@ -1,0 +1,75 @@
+; Error unit tests: the messages the reader, the evaluator and format raise.
+; Loaded by tests/unit.tl. Reader input goes through a scratch file in build/.
+(import (deftest check check-error :from test) (spit :from io))
+
+(defun message (thunk) (try (thunk) nil (catch e e)))     ; the error raised, or nil
+(defun read-text (text)                                  ; the forms in text, or the error
+  (spit "build/reader-unit.tl" text)
+  (try (read-file "build/reader-unit.tl") (catch e e)))
+(defun eval-error (form) (message (lambda () (eval form))))
+
+(deftest reader-errors
+  (check (= (read-text "(1 2") "unexpected end of input"))
+  (check (= (read-text ")") "unexpected ')' on line 1"))
+  (check (= (read-text "(1\n2\n]") "mismatched ']' on line 3"))
+  (check (= (read-text "[1 2)") "mismatched ')' on line 1"))
+  (check (= (read-text "(1 . 2 3)") "bad dotted list on line 1"))
+  (check (= (read-text "(. 1)") "bad dotted list on line 1"))
+  (check (= (read-text "(a . )") "unexpected ')' on line 1"))
+  (check (= (read-text "#q") "unknown dispatch after '#' on line 1"))
+  (check (= (read-text "\"abc") "unterminated string"))
+  (check (= (read-text "1.2.3") "malformed number: 1.2.3"))
+  (check (= (read-text "123abc") "malformed number: 123abc"))
+  (check (= (read-text "{:a}") "a map needs an even number of keys and values"))
+  (check (= (message (lambda () (read-file "build/no-such-file.tl"))) "read-file: cannot open build/no-such-file.tl")))
+
+(deftest reader-accepts
+  (check (= (read-text "") nil))
+  (check (= (read-text "(1 . 2) '(a . (b c)) ; comment") '((1 . 2) '(a b c))))
+  (check (= (read-text "#{1 #{2}} {:k [1 {:j 2}]}") '(#{1 #{2}} {:k [1 {:j 2}]})))
+  (check (= (read-text "\"a\\n\\t\\\"\\\\\"") (list "a\n\t\"\\")))
+  (check (= (read-text "-0.25 1e3 +7 123456789012345678901234567890")
+            '(-0.25 1000.0 7 123456789012345678901234567890))))
+
+(deftest evaluator-errors
+  (check (= (eval-error '(undefined-thing)) "unbound symbol: undefined-thing"))
+  (check (= (eval-error '(5 1)) "not a function: 5"))
+  (check (= (eval-error '((lambda (a) a)))
+            "bad call to anonymous: arguments nil do not match parameters (a)"))
+  (check (= (eval-error '((lambda f (a) a) 1 2))
+            "bad call to f: arguments (1 2) do not match parameters (a)"))
+  (check (= (eval-error '(let ((x)) x)) "binding must be (pattern expr)"))
+  (check (= (eval-error '(let (x 1) x)) "binding must be (pattern expr)"))
+  (check (= (eval-error '(match 5 (4 :no))) "no match clause for 5"))
+  (check (= (eval-error '(def 5 1)) "def: name must be a symbol"))
+  (check (= (eval-error '(def if 1)) "def: if is a special form and cannot be redefined"))
+  (check (= (eval-error '((lambda (n) (+ 1 (recur 2))) 1)) "recur used outside tail position"))
+  (check (= (eval-error '(let ((#{x} #{1})) x)) "set patterns are not supported"))
+  (check (= (eval-error '([1 2])) "calling a collection needs a key"))
+  (check (= (eval-error '(car 5)) "car: int is not a list"))
+  (defmacro two-args (a b) a)
+  (check (= (eval-error '(two-args 1)) "bad macro call to two-args")))
+
+(deftest pattern-errors
+  (check (= (eval-error '(let (((a &) '(1))) a)) "& must be followed by exactly one pattern"))
+  (check (= (eval-error '(let (((a & b c) '(1 2))) a)) "& must be followed by exactly one pattern"))
+  (check (= (eval-error '(let (([a &] [1])) a)) "& must be followed by exactly one pattern"))
+  (check (= (eval-error '(let (([a & b c] [1 2])) a)) "& must be followed by exactly one pattern"))
+  (check-error (let (([a b] [1])) a))                    ; a let pattern that does not match
+  (check-error (let (({:k v} {:j 1})) v)))
+
+(deftest format-errors
+  (check (= (message (lambda () (format 5))) "format: expected a control string, got int"))
+  (check (= (message (lambda () (format "~q" 1))) "format: unknown directive ~q"))
+  (check (= (message (lambda () (format "~a"))) "format: too few arguments for \"~a\""))
+  (check (= (message (lambda () (format "~a" 1 2))) "format: too many arguments for \"~a\""))
+  (check (= (message (lambda () (format "~d" 1.5))) "format: ~d needs an integer, got 1.5"))
+  (check (= (message (lambda () (format "~f" "x"))) "format: ~f needs a number, got \"x\""))
+  (check (= (message (lambda () (format "~" 1))) "format: control string ends with ~")))
+
+(deftest raised-values
+  (check (= (message (lambda () (error "a" 1 :b))) "a1:b"))
+  (check (= (message (lambda () (throw [1 2]))) [1 2]))
+  (check (= (message (lambda () (throw nil))) nil))
+  (check (= (try (try (throw 1) (catch e (throw (inc e)))) (catch e e)) 2))  ; rethrow
+  (check (= (try (try (error "x") (finally :ignored)) (catch e e)) "x")))  ; finally passes it on
