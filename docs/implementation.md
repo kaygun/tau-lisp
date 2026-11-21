@@ -12,8 +12,13 @@ macros `defmacro`, `defun`, `defun-mem`, `cond`, `and`, `or`, `loop`, `when`, `u
 work per call (`map`, `filter`, `foldl`, `range`, `apply`, `format`) stay in
 C. `import` and `try` sit on small C primitives: `read-file`, `eval`,
 `symbol` and the module search for `import`, `%try` and `%unwind-protect` for
-`try`. `memoize` keeps its cache in a box (`%box`, `%unbox`, `%box-set!`), a
-mutable cell that only the memoized function can reach.
+`try`.
+
+The library never redefines a global to change it. State that has to persist
+is kept in boxes (`%box`, `%unbox`, `%box-set!`), mutable cells built by C
+primitives: `memoize` keeps its cache in one that only the memoized function
+can reach, the module loader keeps its registry of loaded modules in one, and
+the `test` module keeps its registered tests and their results in three.
 
 The built-in modules are the other files in `lib/`. They are written in
 tau-lisp too, and call C primitives for system operations.

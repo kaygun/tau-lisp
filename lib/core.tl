@@ -128,7 +128,9 @@
 ; before the code runs. So helpers stay private to the module, and macro
 ; templates refer to the module's own functions wherever they expand. Imports
 ; inside a module bind m-qualified names and run before the module's other forms.
-(def %modules {})                           ; module name -> set of its names
+; module name -> set of its names, in a box: the registry is the loader's one
+; piece of state, and loading a module adds to it
+(def %modules (%box {}))
 (def %core-names #{})                       ; core names; set by %rebase-core
 
 (defun %qualify (%prefix %s) (if %prefix (symbol (str %prefix "/" %s)) %s))
@@ -151,8 +153,8 @@
                                        (%rename (cdr %x) %names %prefix)))))
               (:vector (map (%rename _ %names %prefix) %x))
               (:set (map (%rename _ %names %prefix) %x))
-              (:map (into {} (map (lambda ([%k %v]) [(%rename %k %names %prefix)
-                                                     (%rename %v %names %prefix)]) %x)))
+              (:map (map (lambda ([%k %v]) [(%rename %k %names %prefix) (%rename %v %names %prefix)])
+                         %x :type :map))
               (_ %x))))
     (if (= %y %x) %x %y)))                  ; keep the original: it may be a shared literal
 
@@ -184,14 +186,14 @@
 (defmacro import (& clauses) `(%do-import ',clauses nil))
 
 (defun %load-module (%m)                    ; the set of names module %m defines
-  (if (contains? %modules %m)
-      (get %modules %m)
+  (if (contains? (%unbox %modules) %m)
+      (get (%unbox %modules) %m)
       (let ((%forms (or (%builtin-module (str %m))
                         (let ((%path (%find-module (str %m))))
                           (unless %path (error "import: cannot find module " %m))
                           (read-file %path))))
-            (%defs (into #{} (filter identity (map %def-name %forms)))))
-        (def %modules (assoc %modules %m %defs)) ; registered first, so cycles stop
+            (%defs (filter identity (map %def-name %forms) :type :set)))
+        (%box-set! %modules (assoc (%unbox %modules) %m %defs)) ; registered first, so cycles stop
         (let ((%names (foldl (lambda (%ns %f)
                                (if (%import-form? %f) (into %ns (%do-import (cdr %f) %m)) %ns))
                              %defs %forms)))

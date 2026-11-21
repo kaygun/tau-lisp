@@ -58,6 +58,10 @@
   (check (= [(compare {:a 1} {:a 2}) (compare {:a 1} {:b 0}) (compare {:a 1 :b 2} {:b 2 :a 1})
              (compare {:a 1} {:a 1 :b 0})]
             [-1 -1 0 -1]))
+  ; numbers of every kind: ints before equal floats, NaN after everything
+  (def nan (- (exp 1000.0) (exp 1000.0)))
+  (check (= [(compare 1 1.0) (compare 1.0 1) (compare (pow 2 70) 1.0e30) (compare nan 1) (compare 1 nan) (compare nan nan)]
+            [-1 1 -1 1 -1 0]))
   ; elements and keys compare in sorted order, not hash order: 1 < 3 decides
   (check (= [(compare #{1 7} #{3 8}) (compare #{3 8} #{1 7})] [-1 1]))
   (check (= [(compare {1 :a 7 :b} {3 :a 8 :b}) (compare {3 :a 8 :b} {1 :a 7 :b})] [-1 1]))

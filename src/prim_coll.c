@@ -156,19 +156,10 @@ static V **sorted_keys(V *c) {
 static int compare(V *x, V *y) {
   if (isnum(x) && isnum(y)) {
     if (x->t == T_INT && y->t == T_INT) return cmp_int(x->i, y->i);
-    if (isint(x) && isint(y)) return num_cmp(x, y);
-    if (x->t == T_BIG || y->t == T_BIG) { /* a big integer and a float */
-      V *f = x->t == T_FLT ? x : y;
-      if (isnan(f->d)) return f == x ? 1 : -1;
-      int c = num_cmp(x, y);
-      return c ? c : cmp_int(x->t == T_FLT, y->t == T_FLT);
-    }
-    long double p = x->t == T_FLT ? (long double)x->d : (long double)x->i;
-    long double q = y->t == T_FLT ? (long double)y->d : (long double)y->i;
-    if (isnan(p)) return isnan(q) ? 0 : 1;
-    if (isnan(q)) return -1;
-    int c = (p > q) - (p < q);
-    return c ? c : cmp_int(x->t, y->t); /* deterministic ties between int and float */
+    int xnan = x->t == T_FLT && isnan(x->d), ynan = y->t == T_FLT && isnan(y->d);
+    if (xnan || ynan) return xnan - ynan;  /* NaN sorts after every other number */
+    int c = num_cmp(x, y);
+    return c ? c : cmp_int(x->t == T_FLT, y->t == T_FLT); /* ties: an int before a float */
   }
   if (x->t != y->t) return (x->t > y->t) - (x->t < y->t);
   switch (x->t) {

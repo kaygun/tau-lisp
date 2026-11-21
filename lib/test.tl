@@ -12,16 +12,20 @@
 ; one line per test and a summary, and raises an error if anything failed, so
 ; a script stops with a non-zero exit status.
 
-(def %tests [])                                          ; [name function] in order
-(def %failures [])                                       ; messages, for the running test
-(def %checks 0)
+; The registry is state that deftest and the checks add to, so it is kept in
+; boxes rather than redefined globals.
+(def %tests (%box []))                                   ; [name function] in order
+(def %failures (%box []))                                ; messages, for the running test
+(def %checks (%box 0))
+
+(defun %update (box f) (%box-set! box (f (%unbox box))))
 
 (defmacro deftest (name & body)
   `(%register ',name (lambda () ,@body)))
-(defun %register (name f) (def %tests (conj %tests [name f])) name)
+(defun %register (name f) (%update %tests (conj _ [name f])) name)
 
-(defun %fail (msg) (def %failures (conj %failures msg)) nil)
-(defun %ok? (v) (def %checks (inc %checks)) v)
+(defun %fail (msg) (%update %failures (conj _ msg)) nil)
+(defun %ok? (v) (%update %checks inc) v)
 
 ; (check expr): expr must be true. For a call of a global function, the
 ; arguments are evaluated once and shown on failure.
@@ -41,19 +45,20 @@
        (%fail (format "~s~%      raised no error" ',expr))))
 
 (defun %run1 ([name f])
-  (def %failures [])
+  (%box-set! %failures [])
   (let ((err (try (f) nil (catch e (list e)))))
     (when err (%fail (format "error: ~a" (car err))))
-    (if (= %failures [])
+    (if (= (%unbox %failures) [])
         (do (println (format "  ok    ~a" name)) 0)
         (do (println (format "  FAIL  ~a" name))
-            (map (lambda (m) (println (format "      ~a" m))) %failures)
+            (map (lambda (m) (println (format "      ~a" m))) (%unbox %failures))
             1))))
 
 (defun run-tests ()
-  (def %checks 0)
-  (let ((failed (foldl + 0 (map %run1 %tests))))
-    (println (format "~d tests, ~d checks, ~d failed" (count %tests) %checks failed))
-    (def %tests [])
+  (%box-set! %checks 0)
+  (let ((tests (%unbox %tests))
+        (failed (foldl + 0 (map %run1 tests))))
+    (println (format "~d tests, ~d checks, ~d failed" (count tests) (%unbox %checks) failed))
+    (%box-set! %tests [])
     (when (> failed 0) (error failed " test(s) failed"))
     failed))

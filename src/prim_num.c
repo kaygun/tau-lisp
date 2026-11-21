@@ -14,7 +14,6 @@ static V *narg(V **a, const char *who) {
   if (!isnum(x)) die("%s: expected a number, got %s", who, tname(x));
   return x;
 }
-#define dbl num_dbl
 static int mpz_sgn_v(V *x) { return x->t == T_BIG ? mpz_sgn(x->z) : (x->i > 0) - (x->i < 0); }
 
 /* p / q as a double, for integers too large for a double each */
@@ -56,7 +55,7 @@ static V *arith(int op, V *x, V *y) {
     return big_arith(op, x, y);
   }
   if (isint(x) && isint(y)) return big_arith(op, x, y);
-  double p = dbl(x), q = dbl(y);
+  double p = num_dbl(x), q = num_dbl(y);
   return flt(op == ADD ? p + q : op == SUB ? p - q : op == MUL ? p * q : p / q);
 }
 
@@ -112,8 +111,8 @@ PRIM(p_mod) {
   /* the result is never negative: 0 <= (mod x y) < |y| */
   if (x->t == T_BIG || y->t == T_BIG) {
     if (!isint(x) || !isint(y)) {
-      double r = fmod(dbl(x), dbl(y));
-      return flt(r < 0 ? r + fabs(dbl(y)) : r);
+      double r = fmod(num_dbl(x), num_dbl(y));
+      return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
     }
     mpz_t q, r;
     mpz_inits(q, r, NULL);
@@ -121,8 +120,8 @@ PRIM(p_mod) {
     return big(r);
   }
   if (x->t != T_INT || y->t != T_INT) {
-    double r = fmod(dbl(x), dbl(y));
-    return flt(r < 0 ? r + fabs(dbl(y)) : r);
+    double r = fmod(num_dbl(x), num_dbl(y));
+    return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
   }
   if (!y->i) die("division by zero");
   if (y->i == -1) return num(0);
@@ -182,15 +181,15 @@ PRIM(p_int) { return to_int(a, trunc, "int"); }
 PRIM(p_floor) { return to_int(a, floor, "floor"); }
 PRIM(p_ceil) { return to_int(a, ceil, "ceil"); }
 PRIM(p_round) { return to_int(a, round, "round"); }
-PRIM(p_float) { return flt(dbl(narg(&a, "float"))); }
+PRIM(p_float) { return flt(num_dbl(narg(&a, "float"))); }
 
 /* float math */
-#define MATH1(name, fn) PRIM(name) { return flt(fn(dbl(narg(&a, #fn)))); }
+#define MATH1(name, fn) PRIM(name) { return flt(fn(num_dbl(narg(&a, #fn)))); }
 MATH1(p_sqrt, sqrt)
 MATH1(p_exp, exp)
 PRIM(p_log) { /* a big integer may be beyond the range of a double */
   V *x = narg(&a, "log");
-  if (x->t != T_BIG || mpz_sgn(x->z) <= 0) return flt(log(dbl(x)));
+  if (x->t != T_BIG || mpz_sgn(x->z) <= 0) return flt(log(num_dbl(x)));
   long e;
   double d = mpz_get_d_2exp(&e, x->z);
   return flt(log(d) + (double)e * M_LN2);
@@ -201,7 +200,7 @@ MATH1(p_tan, tan)
 MATH1(p_atan, atan)
 PRIM(p_pow) {
   V *x = narg(&a, "pow"), *y = narg(&a, "pow");
-  if (!isint(x) || !isint(y) || mpz_sgn_v(y) < 0) return flt(pow(dbl(x), dbl(y)));
+  if (!isint(x) || !isint(y) || mpz_sgn_v(y) < 0) return flt(pow(num_dbl(x), num_dbl(y)));
   if (y->t == T_BIG) { /* only 0, 1 and -1 have powers this large */
     if (x->t == T_INT && (x->i == 0 || x->i == 1)) return x;
     if (x->t == T_INT && x->i == -1) return num(mpz_odd_p(y->z) ? -1 : 1);

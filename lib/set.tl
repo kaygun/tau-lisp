@@ -8,7 +8,7 @@
 
 (defun %as-set (c) (if (set? c) c (into #{} c)))
 
-(defun union (& cs) (foldl (lambda (acc c) (into acc c)) #{} cs))
+(defun union (& cs) (foldl into #{} cs))
 
 ; Walk the smaller set and keep what the larger one contains.
 (defun %intersect (a b)
@@ -30,21 +30,12 @@
 (defun power-set (c)                           ; the set of all subsets
   (foldl (lambda (ps x) (into ps (map (lambda (s) (conj s x)) ps))) #{#{}} (%as-set c)))
 
-(defun subsets (c k)                           ; the subsets with k elements
-  (loop ((xs (seq (%as-set c))) (k k) (prefix #{}) (out #{}) (stack nil))
-    (cond ((= k 0)
-           (let ((out (conj out prefix)))
-             (match stack
-               (nil out)
-               (([xs k prefix] & stack) (recur xs k prefix out stack)))))
-          ((= xs nil)
-           (match stack
-             (nil out)
-             (([xs k prefix] & stack) (recur xs k prefix out stack))))
-          (else
-           ; take (car xs) now; come back later to skip it
-           (recur (cdr xs) (dec k) (conj prefix (car xs)) out
-                  (cons [(cdr xs) k prefix] stack))))))
+(defun subsets (c k) (%subsets (seq (%as-set c)) k (count c)))   ; the subsets with k elements
+(defun %subsets (xs k n)                       ; n is the length of the list xs
+  (cond ((= k 0) #{#{}})
+        ((< n k) #{})
+        (else (into (map (conj _ (car xs)) (%subsets (cdr xs) (dec k) (dec n)))   ; with (car xs)
+                    (%subsets (cdr xs) k (dec n))))))                             ; without it
 
 (defun product (& cs)                          ; the set of vectors [x1 x2 ...]
   (foldl (lambda (tuples c)
