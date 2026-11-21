@@ -2,12 +2,7 @@
 ; the point at infinity. The formula assumes p is an odd prime. It returns
 ; nil when the discriminant is zero modulo p (the curve is singular).
 
-; base^exponent mod modulus, by repeated squaring.
-(defun mod-exp (base exponent modulus)
-  (loop ((b (mod base modulus)) (e exponent) (acc 1))
-    (cond ((= e 0) acc)
-          ((= (mod e 2) 0) (recur (mod (* b b) modulus) (quot e 2) acc))
-          (else (recur (mod (* b b) modulus) (quot e 2) (mod (* acc b) modulus))))))
+(import (mod-exp :from math))
 
 ; The Legendre symbol (value/p), by Euler's criterion.
 (defun legendre (value p)

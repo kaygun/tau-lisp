@@ -10,10 +10,9 @@
         #{6 7} 1
         #{7 8} 3})
 
-(defun union (a b) (foldl conj a b))
-(defun difference (a b) (foldl disj a b))
+(import (union difference :from set))
 
-(defun graph-vertices (graph) (foldl union #{} (keys graph)))
+(defun graph-vertices (graph) (apply union (keys graph)))
 
 ; A supervertex is a set of original vertices; an original vertex is not.
 (defun as-set (v) (if (set? v) v #{v}))

@@ -2,7 +2,7 @@
 ;   p(n) = sum_{k>=1} (-1)^(k+1) [p(n - k(3k-1)/2) + p(n - k(3k+1)/2)]
 ; with p(0) = 1 and p(m) = 0 for m < 0. The table of earlier values is
 ; threaded through loop as a vector: (ps m) holds p(m).
-(import (take every? :from seq))
+(import (take every? :from seq) (odd? :from math))
 
 (defun p-at (ps m) (if (< m 0) 0 (ps m)))
 
@@ -14,7 +14,7 @@
         (if (> g1 n)
             total
             (recur (inc k)
-                   (+ total (* (if (= (mod k 2) 1) 1 -1)
+                   (+ total (* (if (odd? k) 1 -1)
                                (+ (p-at ps (- n g1)) (p-at ps (- n g2)))))))))))
 
 (defun partition-table (n)
@@ -33,6 +33,6 @@
 (println "p(100) =" (ps 100))
 (println "p(200) =" (ps 200))
 (println "recurrences agree for n <= 30:"
-         (= (take 31 ps) (into [] (map (lambda (n) (partitions-bounded n n)) (range 31)))))
+         (= (take 31 ps) (map (lambda (n) (partitions-bounded n n)) (range 31) :type :vector)))
 (println "Ramanujan: 5 divides p(5k+4) for 5k+4 <= 200:"
          (every? (lambda (n) (= (mod (ps n) 5) 0)) (range 4 201 5)))

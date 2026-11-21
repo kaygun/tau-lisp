@@ -6,10 +6,9 @@
 ; already out of reach.
 ;
 ; A graph is a set of edges #{u v}; isolated vertices never matter here.
-(import (find-first any? every? concat :from seq))
+(import (find-first any? every? concat :from seq) (union difference subsets product :from set))
 
-(defun union (a b) (foldl conj a b))
-(defun vertices (g) (foldl union #{} g))
+(defun vertices (g) (apply union g))
 (defun degree (g v) (count (filter (contains? _ v) g)))
 
 (defun delete-vertex (g v) (filter (lambda (e) (not (contains? e v))) g))
@@ -18,7 +17,7 @@
 (defun contract (g e)
   (let (([u v] (into [] e)))
     (foldl (lambda (out edge)
-             (let ((merged (into #{} (map (lambda (x) (if (= x v) u x)) edge))))
+             (let ((merged (map (lambda (x) (if (= x v) u x)) edge :type :set)))
                (if (= (count merged) 2) (conj out merged) out)))
            #{} (disj g e))))
 
@@ -30,26 +29,15 @@
           ((<= (degree g v) 1) (simplify (delete-vertex g v)))
           (else (simplify (contract g (find-first (contains? _ v) g)))))))
 
-(defun subsets (xs k)
-  (cond ((= k 0) '(#{}))
-        ((= xs nil) nil)
-        (else (concat (map (conj _ (car xs)) (subsets (cdr xs) (dec k)))
-                      (subsets (cdr xs) k)))))
-
-(defun cross (a b) (foldl (lambda (out x) (into out (map (lambda (y) [x y]) b))) [] a))
-
-(defun edge? (g a b) (contains? g #{a b}))
-
+; A K5 is 5 vertices whose 10 pairs are all edges; a K3,3 is a split of 6
+; vertices into two triples with all 9 edges across.
 (defun has-k5? (g)
-  (any? (lambda (s) (every? (lambda ([a b]) (edge? g a b))
-                            (filter (lambda ([a b]) (< (compare a b) 0))
-                                    (cross s s))))
-        (subsets (seq (vertices g)) 5)))
+  (any? (lambda (s) (every? (contains? g _) (subsets s 2))) (subsets (vertices g) 5)))
 
 (defun has-k33? (g)
   (let ((vs (vertices g)))
-    (any? (lambda (a) (every? (lambda ([x y]) (edge? g x y)) (cross a (foldl disj vs a))))
-          (subsets (seq vs) 3))))
+    (any? (lambda (a) (every? (lambda ([x y]) (contains? g #{x y})) (product a (difference vs a))))
+          (subsets vs 3))))
 
 (defun direct-hit? (g)
   (let ((n (count (vertices g))))
@@ -78,15 +66,15 @@
 
 (defun planar? (g) (not ((search (simplify g) #{}) 0)))
 
-(defun graph (edges) (into #{} (map (into #{} _) edges)))
+(defun graph (edges) (map (into #{} _) edges :type :set))
 (defun cycle-edges (vs) (map (lambda (i) [(vs i) (vs (mod (inc i) (count vs)))]) (range (count vs))))
-(defun complete (n) (graph (filter (lambda ([a b]) (< a b)) (cross (range n) (range n)))))
+(defun complete (n) (subsets (range n) 2))
 
 (def examples
   [["K4" (complete 4)]
    ["K5" (complete 5)]
-   ["K3,3" (graph (cross [0 1 2] [3 4 5]))]
-   ["K3,3 minus an edge" (disj (graph (cross [0 1 2] [3 4 5])) #{0 3})]
+   ["K3,3" (graph (product [0 1 2] [3 4 5]))]
+   ["K3,3 minus an edge" (disj (graph (product [0 1 2] [3 4 5])) #{0 3})]
    ["cube" (graph (concat (cycle-edges [0 1 2 3]) (cycle-edges [4 5 6 7])
                           [[0 4] [1 5] [2 6] [3 7]]))]
    ["octahedron" (disj (complete 6) #{0 1} #{2 3} #{4 5})]

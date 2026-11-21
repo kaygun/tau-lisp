@@ -7,7 +7,7 @@
         3 #{5}
         4 #{5}})
 
-(defun union (a b) (foldl conj a b))
+(import (union :from set))
 
 ; Remove vertex v and every edge into it.
 (defun remove-vertex (v graph)
@@ -28,7 +28,7 @@
 
 (defun complete-graph (n)
   (foldl (lambda (graph v)
-           (assoc graph v (into #{} (filter (lambda (u) (not (= u v))) (range n)))))
+           (assoc graph v (filter (lambda (u) (not (= u v))) (range n) :type :set)))
          {} (range n)))
 
 (println (all-paths 0 5 G))

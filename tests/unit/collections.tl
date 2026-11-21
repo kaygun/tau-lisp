@@ -69,7 +69,8 @@
 
 (deftest result-types
   (check (= (map inc [1 2 3] :type :set) #{2 3 4}))
-  (check (= (map inc '(1 2) :type 'vector) [2 3]))
+  (check (= (map inc '(1 2) :type :vector) [2 3]))
+  (check-error (map inc [1] :type 'vector))
   (check (= (map + [1 2] [10 20] :type :list) '(11 22)))
   (check (= (map (lambda ([k v]) [k (* 10 v)]) {:a 1 :b 2} :type :map) {:a 10 :b 20}))
   (check (= (map inc (range 3) :type :vector) [1 2 3]))

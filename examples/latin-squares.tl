@@ -4,7 +4,7 @@
 ; square comes from a reduced one by permuting all columns and the rows after
 ; the first, so L(n) = n! (n-1)! R(n).
 
-(defun factorial (n) (foldl * 1 (range 1 (inc n))))
+(import (factorial :from math))
 
 ; Fill cells left to right, top to bottom. rows and cols are vectors of the
 ; sets of symbols already used in each row and column; counting needs nothing
@@ -24,7 +24,7 @@
 ; The first row and column are fixed, so row i and column i start with {i},
 ; and filling starts at row 1, column 1.
 (defun reduced-count (n)
-  (let ((start (into [] (map (lambda (i) #{i}) (range n)))))
+  (let ((start (map (lambda (i) #{i}) (range n) :type :vector)))
     (fill n 1 1 start start)))
 
 (def reduced (map reduced-count (range 1 7)))

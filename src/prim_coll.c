@@ -80,7 +80,7 @@ PRIM(p_conj) {
  * list, a vector a vector, a set a set. A map is traversed as [k v] entries;
  * filter on a map returns a map, map on a map returns a list. */
 /* An optional `:type t` among the arguments picks the result's type: :list,
- * :vector, :set or :map (a quoted symbol such as 'vector works too). It is
+ * :vector, :set or :map. It is
  * removed from *a; the result is the type, or dflt without the option.
  * Collections are never keywords, so the option cannot be mistaken for one. */
 static int result_type(V **a, int dflt, const char *who) {
@@ -88,7 +88,7 @@ static int result_type(V **a, int dflt, const char *who) {
     if (car(*p)->t != T_SYM || strcmp(car(*p)->sym.name, ":type")) continue;
     if (!iscons(cdr(*p))) die("%s: :type needs a value", who);
     V *t = car(cdr(*p));
-    const char *n = t->t == T_SYM ? t->sym.name + (t->sym.name[0] == ':') : "";
+    const char *n = iskw(t) ? t->sym.name + 1 : "";
     *p = cdr(cdr(*p));
     if (!strcmp(n, "list")) return T_CONS;
     if (!strcmp(n, "vector")) return T_VEC;

@@ -13,7 +13,7 @@ later sections use the same features on larger problems.
 |---|---|
 | [fizzbuzz.tl](fizzbuzz.tl) | `cond`, vector matching, and `loop` / `recur` |
 | [symbolic.tl](symbolic.tl) | symbolic differentiation, quoted patterns, and quasiquote |
-| [sets.tl](sets.tl) | set operations, a sieve, and frequency counts in a map |
+| [sets.tl](sets.tl) | a sieve, the `set` module, and frequency counts in a map |
 | [queens.tl](queens.tl) | recursive backtracking over vectors |
 | [macros.tl](macros.tl) | holes, threading, and macros that generate code |
 | [modules.tl](modules.tl) with [stats.tl](stats.tl) | imports, aliases, and macros scoped to a module |
@@ -51,10 +51,10 @@ thread the state of each algorithm through `loop` and function arguments.
 | [centralizers.tl](centralizers.tl) | counts unlabeled simple graphs from permutation cycle types and Burnside's lemma |
 | [polya.tl](polya.tl) | Pólya counting: necklaces and bracelets from the cycle index of the cyclic and dihedral groups, checked against the totient formula |
 | [partitions.tl](partitions.tl) | partition numbers from Euler's pentagonal recurrence, checked against a second recurrence and Ramanujan's congruence mod 5 |
-| [primality.tl](primality.tl) | trial division, Fermat and Miller–Rabin tests; Carmichael numbers by Korselt's criterion |
+| [primality.tl](primality.tl) | trial division, Fermat and Miller–Rabin tests for any 64-bit integer; Carmichael numbers by Korselt's criterion |
 | [latin-squares.tl](latin-squares.tl) | counts Latin squares by backtracking, with row and column sets threaded through the search |
 | [de-bruijn.tl](de-bruijn.tl) | De Bruijn sequences from an Euler circuit (Hierholzer's algorithm) in the De Bruijn graph |
-| [chromatic.tl](chromatic.tl) | chromatic polynomials by deletion and contraction, with polynomials as coefficient vectors; includes the Petersen graph |
+| [chromatic.tl](chromatic.tl) | chromatic polynomials by deletion and contraction, memoized with `defun-mem`; polynomials are coefficient vectors; includes the cube and the Petersen graph |
 
 ## A larger program
 

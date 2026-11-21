@@ -1,13 +1,8 @@
 ; Primality testing: trial division, the Fermat test, and Miller-Rabin.
-; Products are reduced mod n after every step, so n must stay below 2^31.5
-; (about 3.03e9) for n^2 to fit in a 64-bit integer.
-(import random (every? any? find-first take :from seq))
-
-(defun mod-exp (b e n)
-  (loop ((b (mod b n)) (e e) (acc 1))
-    (cond ((= e 0) acc)
-          ((= (mod e 2) 0) (recur (mod (* b b) n) (quot e 2) acc))
-          (else (recur (mod (* b b) n) (quot e 2) (mod (* acc b) n))))))
+; math/mod-mul and math/mod-exp multiply with 128-bit intermediates, so the
+; tests work for every 64-bit n. (math/prime? is the library's version.)
+(import math random (every? any? find-first take :from seq)
+        (mod-exp mod-mul even? odd? prime-factors :from math))
 
 (defun prime-by-division? (n)
   (and (> n 1)
@@ -23,7 +18,7 @@
 ; a^(2^r d) = -1 for some r < s. A base that fails both proves n composite.
 (defun split-twos (m)
   (loop ((s 0) (d m))
-    (if (= (mod d 2) 0) (recur (inc s) (quot d 2)) [s d])))
+    (if (even? d) (recur (inc s) (quot d 2)) [s d])))
 
 (defun mr-witness? (a n)
   (let (([s d] (split-twos (dec n)))
@@ -32,21 +27,22 @@
          (loop ((r 0) (x x))
            (cond ((= x (dec n)) nil)
                  ((= r (dec s)) t)
-                 (else (recur (inc r) (mod (* x x) n))))))))
+                 (else (recur (inc r) (mod-mul x x n))))))))
 
-; With bases 2, 3, 5 and 7 the test is exact for n < 3,215,031,751.
+; With the first twelve primes as bases the test is exact for 64-bit n.
+(def bases [2 3 5 7 11 13 17 19 23 29 31 37])
 (defun prime? (n)
   (cond ((< n 2) nil)
-        ((contains? #{2 3 5 7} n) t)
-        ((= (mod n 2) 0) nil)
-        (else (not (any? (mr-witness? _ n) [2 3 5 7])))))
+        ((contains? (into #{} bases) n) t)
+        ((any? (lambda (p) (= (mod n p) 0)) bases) nil)
+        (else (not (any? (mr-witness? _ n) bases)))))
 
 ; The probabilistic form: each random base catches a composite with
 ; probability at least 3/4.
 (defun probably-prime? (n rounds)
   (or (contains? #{2 3} n)
-      (and (> n 3) (= (mod n 2) 1)
-           (not (any? (lambda (_) (mr-witness? (+ 2 (random/random-int (- n 3))) n))
+      (and (> n 3) (odd? n)
+           (not (any? (lambda (_) (mr-witness? (+ 2 (random/random-int (math/min (- n 3) 2147483647))) n))
                       (range rounds))))))
 
 (println "agrees with trial division below 20000:"
@@ -55,13 +51,6 @@
 ; Carmichael numbers are composite but fool the Fermat test for every base
 ; coprime to them. By Korselt's criterion they are the composite, squarefree
 ; n with p - 1 dividing n - 1 for every prime p dividing n.
-(defun prime-factors (n)
-  (loop ((n n) (d 2) (ps []))
-    (cond ((= n 1) ps)
-          ((> (* d d) n) (conj ps n))
-          ((= (mod n d) 0) (recur (quot n d) d (conj ps d)))
-          (else (recur n (inc d) ps)))))
-
 (defun carmichael? (n)
   (let ((ps (prime-factors n)))
     (and (> (count ps) 1)
@@ -81,3 +70,7 @@
 (println "the 5 primes after 2^31:"
          (take 5 (filter prime? (range 2147483648 2147484000))))
 (println "2147483647 = 2^31 - 1 is prime:" (prime? 2147483647))
+(println "3215031751 fools bases 2, 3, 5, 7 but not twelve:"
+         (not (any? (mr-witness? _ 3215031751) [2 3 5 7])) (prime? 3215031751))
+(println "the largest prime below 2^63:"
+         (find-first prime? (range 9223372036854775807 9223372036854775000 -1)))

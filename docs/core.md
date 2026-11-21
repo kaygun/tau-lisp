@@ -91,7 +91,7 @@ entries: `filter` on a map returns a map, and `map` on a map returns a list.
 
 The option `:type` picks the kind of result instead: `:list`, `:vector`,
 `:set` or `:map` (for a map, `f` returns `[k v]` entries). It can go
-anywhere after the function, and a quoted symbol such as `'vector` works too.
+anywhere after the function.
 
 ```lisp
 (map + [1 2 3] [10 20 30 40])                  ; [11 22 33]

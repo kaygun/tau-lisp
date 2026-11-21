@@ -27,13 +27,13 @@
 ; This needs n >= 2, so that vertices are non-empty words.
 (defun de-bruijn (k n)
   (let ((start (into [] (repeat (dec n) 0))))
-    (into [] (map (lambda (v) (get v (- n 2))) (cdr (euler-circuit k start))))))
+    (map (lambda (v) (get v (- n 2))) (cdr (euler-circuit k start)) :type :vector)))
 
 ; Check: the k^n cyclic windows of length n are all different.
-(defun window (s i n) (into [] (map (lambda (j) (s (mod (+ i j) (count s)))) (range n))))
+(defun window (s i n) (map (lambda (j) (s (mod (+ i j) (count s)))) (range n) :type :vector))
 (defun valid? (s k n)
   (and (= (count s) (pow k n))
-       (= (count (into #{} (map (window s _ n) (range (count s))))) (pow k n))))
+       (= (count (map (window s _ n) (range (count s)) :type :set)) (pow k n))))
 
 (map (lambda ([k n])
        (let ((s (de-bruijn k n)))

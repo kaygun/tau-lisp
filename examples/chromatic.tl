@@ -10,7 +10,7 @@
 
 (defun poly-sub (a b)
   (let ((n (if (> (count a) (count b)) (count a) (count b))))
-    (into [] (map (lambda (i) (- (get a i 0) (get b i 0))) (range n)))))
+    (map (lambda (i) (- (get a i 0) (get b i 0))) (range n) :type :vector)))
 
 (defun monomial (n) (conj (into [] (repeat n 0)) 1))
 
@@ -37,11 +37,13 @@
         (rename (lambda (x) (if (= x v) u x))))
     {:vertices (disj vs v)
      :edges (foldl (lambda (out edge)
-                     (let ((merged (into #{} (map rename edge))))
+                     (let ((merged (map rename edge :type :set)))
                        (if (= (count merged) 2) (conj out merged) out)))
                    #{} (disj es e))}))
 
-(defun chromatic (graph)
+; Deletion and contraction reach the same smaller graphs along many paths,
+; so the function is memoized.
+(defun-mem chromatic (graph)
   (if (= (graph :edges) #{})
       (monomial (count (graph :vertices)))
       (let ((e (first (graph :edges))))
@@ -49,7 +51,7 @@
                   (chromatic (contract-edge graph e))))))
 
 (defun graph (n edges)
-  {:vertices (into #{} (range n)) :edges (into #{} (map (into #{} _) edges))})
+  {:vertices (into #{} (range n)) :edges (map (into #{} _) edges :type :set)})
 
 (defun cycle (n) (graph n (map (lambda (i) [i (mod (inc i) n)]) (range n))))
 (defun complete (n)
@@ -71,4 +73,7 @@
 (report "path P4" (path 4))
 (report "cycle C5" (cycle 5))
 (report "complete K4" (complete 4))
+(report "cube" (graph 8 (concat (map (lambda (i) [i (mod (inc i) 4)]) (range 4))
+                               (map (lambda (i) [(+ 4 i) (+ 4 (mod (inc i) 4))]) (range 4))
+                               (map (lambda (i) [i (+ 4 i)]) (range 4)))))
 (report "Petersen" petersen)

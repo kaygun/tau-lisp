@@ -5,10 +5,9 @@
         #{1 3} #{2 3}               ; extends to maximal clique {1,2,3}
         #{3 4} #{4 5} #{3 5}})     ; maximal clique {3,4,5}
 
-(defun union (a b) (foldl conj a b))
-(defun intersection (a b) (filter (lambda (x) (contains? b x)) a))
+(import (union intersection :from set))
 
-(defun vertices (graph) (foldl union #{} graph))
+(defun vertices (graph) (apply union graph))
 
 (defun neighbors (vertex graph)
   (foldl (lambda (ns edge) (if (contains? edge vertex) (union ns (disj edge vertex)) ns))

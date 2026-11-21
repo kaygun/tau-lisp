@@ -1,13 +1,10 @@
 ; Count connected components in an undirected graph represented as edge pairs,
 ; using sets to track the frontier and the visited vertices.
-(import (first :from seq))
+(import (first :from seq) (union difference :from set))
 
 (def G '((0 1) (1 2) (1 3) (2 4) (3 4) (5 6) (6 7)
          (8 9) (8 10) (10 9) (9 11)
          (12 13) (13 14) (13 15) (14 15)))
-
-(defun union (a b) (foldl conj a b))
-(defun difference (a b) (foldl disj a b))
 
 (defun vertices (graph)
   (foldl (lambda (vs (a b)) (conj vs a b)) #{} graph))

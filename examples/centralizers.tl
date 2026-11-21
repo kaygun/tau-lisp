@@ -2,12 +2,8 @@
 ; permutations by cycle shape. A permutation's centralizer determines how many
 ; permutations have that shape; its action on K_n's edges determines the
 ; number of fixed graphs.
-(import (concat mapcat frequencies repeat sum :from seq))
-
-(defun difference (a b) (foldl disj a b))
-
-(defun factorial (n)
-  (foldl * 1 (range 1 (inc n))))
+(import (concat mapcat frequencies repeat sum :from seq)
+        (difference :from set) (factorial :from math))
 
 ; Nonincreasing integer partitions of n with exactly k parts.
 (defun partitions-fixed (n k)

@@ -1,5 +1,6 @@
 ; Ford-Fulkerson maximum flow. Directed edges are [from to] map keys and
 ; their capacities are nonnegative integers.
+(import math)
 
 (def G {[:a :b] 4 [:a :c] 6 [:b :d] 2 [:d :c] 1
         [:d :f] 2 [:c :e] 3 [:e :f] 3})
@@ -39,10 +40,8 @@
                (assoc out back (+ amount (get out back 0)))))
            after-forward path)))
 
-(defun min (a b) (if (< a b) a b))
-
 (defun path-capacity (graph path)
-  (foldl (lambda (capacity edge) (min capacity (get graph edge)))
+  (foldl (lambda (capacity edge) (math/min capacity (get graph edge)))
          (get graph (get path 0)) path))
 
 (defun add-path-flow (flow path amount)
