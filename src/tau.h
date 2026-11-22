@@ -154,10 +154,6 @@ V *apply(V *f, V *args);
  * error in errval. */
 int protect(V *(*fn)(void *), void *ctx, V **r);
 
-/* embed.c (the public API is in tau_embed.h) */
-int tau_start(V *args);              /* GC, primitives, core library; args = the script's args */
-int tau_run_stream(FILE *f, V **r);  /* evaluate every form in f: 1 with the last value, or 0 */
-
 /* primitives: PRIM(p_foo) { ... } defines one, with its argument list a */
 #define PRIM(name) static V *name(__attribute__((unused)) V *a)
 static inline V *arg(V **a, const char *who) {

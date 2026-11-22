@@ -1,38 +1,29 @@
-/* Driver: the REPL and the script runner, built on embed.c. */
-#include "tau.h"
+/* Driver: prompt and output policy around the public embedding API. */
 #include "tau_embed.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-/* The REPL: an error is reported and the next form is read. */
+typedef struct { int interactive; } ReplCtx;
+static void repl_result(tau_val *value, const char *error, void *ctx) {
+  ReplCtx *repl = ctx;
+  if (error) fprintf(stderr, "error: %s\n", error);
+  else if (repl->interactive) printf("%s\n", tau_to_text(value, true));
+  if (repl->interactive) { fputs("τ> ", stdout); fflush(stdout); }
+}
 static void repl(FILE *f, int interactive) {
-  Rd r = {f, 1};
-  for (;;) {
-    jmp_buf jb, *saved = errjmp;
-    errjmp = &jb;
-    if (setjmp(jb)) {
-      fprintf(stderr, "error: %s\n", errval->t == T_STR ? errval->str : vstr(errval));
-      int c;
-      while ((c = getc(f)) != '\n' && c != EOF) {}
-      continue;
-    }
-    if (interactive) { fputs("τ> ", stdout); fflush(stdout); }
-    V *x = read1(&r);
-    if (x == eof_marker) { errjmp = saved; break; }
-    V *v = eval(x, NIL);
-    if (v->t == T_RECUR) die("recur used outside a function or loop");
-    if (interactive) { print(v, stdout, 1); putchar('\n'); }
-    errjmp = saved;
-  }
+  ReplCtx ctx = {interactive};
+  if (interactive) { fputs("τ> ", stdout); fflush(stdout); }
+  tau_eval_stream(f, repl_result, &ctx);
   if (interactive) putchar('\n');
 }
 
 int main(int argc, char **argv) {
   /* args: the command-line arguments after the script, as strings */
-  V *args = NIL, **t = &args;
-  for (int i = 2; i < argc; i++) t = push(t, str(argv[i]));
-  if (!tau_start(args)) {
+  const char *const *args = argc > 2 ? (const char *const *)(argv + 2) : NULL;
+  size_t nargs = argc > 2 ? (size_t)(argc - 2) : 0;
+  if (!tau_init_args(args, nargs)) {
     fprintf(stderr, "error: %s\n", tau_last_error());
     return 1;
   }
@@ -40,16 +31,19 @@ int main(int argc, char **argv) {
     repl(stdin, isatty(0));
     return 0;
   }
-  char *dir = GC_STRDUP(argv[1]), *slash = strrchr(dir, '/');
-  if (slash) *slash = 0;
-  tau_set_module_dir(slash ? dir : ".");
-  FILE *f = fopen(argv[1], "r"); /* ./tau script.tl arg ... */
-  if (!f) {
-    fprintf(stderr, "cannot open %s\n", argv[1]);
+  char *dir = strdup(argv[1]);
+  if (!dir) {
+    fprintf(stderr, "cannot allocate script path\n");
     return 1;
   }
-  int ok = tau_run_stream(f, NULL);
-  fclose(f);
-  if (!ok) fprintf(stderr, "error: %s\n", tau_last_error());
-  return ok ? 0 : 1;
+  char *slash = strrchr(dir, '/');
+  if (slash) *slash = 0;
+  tau_set_module_dir(slash ? dir : ".");
+  if (!tau_load_file(argv[1])) {
+    fprintf(stderr, "error: %s\n", tau_last_error());
+    free(dir);
+    return 1;
+  }
+  free(dir);
+  return 0;
 }

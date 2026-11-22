@@ -34,25 +34,60 @@ static int read_all(FILE *f, V **forms) {
   return ok;
 }
 
-/* Reads and evaluates the forms of f one at a time (so a macro defined by one
- * form applies to the next); the last value, or 0 with errval set. */
-typedef struct { FILE *f; V *last; } RunCtx;
+/* One reader/evaluator step shared by whole-stream and recoverable REPL APIs. */
+typedef struct { Rd *reader; V *value; } EvalNextCtx;
+static V *eval_next(void *ctx) {
+  EvalNextCtx *x = ctx;
+  V *form = read1(x->reader);
+  if (form == eof_marker) return eof_marker;
+  x->value = eval(form, NIL);
+  if (x->value->t == T_RECUR) die("recur used outside a function or loop");
+  return x->value;
+}
+
+/* Reads and evaluates all forms (including later forms after macro defs). */
+typedef struct { Rd reader; V *last; } RunCtx;
 static V *run_forms(void *vctx) {
   RunCtx *x = vctx;
-  Rd r = {x->f, 1};
-  for (V *form; (form = read1(&r)) != eof_marker;) {
-    x->last = eval(form, NIL);
-    if (x->last->t == T_RECUR) die("recur used outside a function or loop");
+  EvalNextCtx next = {&x->reader, NIL};
+  for (;;) {
+    if (eval_next(&next) == eof_marker) return x->last;
+    x->last = next.value;
   }
-  return x->last;
 }
-int tau_run_stream(FILE *f, V **result) {
-  RunCtx x = {f, NIL};
+static int run_stream(FILE *f, V **result) {
+  RunCtx x = {{f, 1}, NIL};
   V *r;
   int ok = protect(run_forms, &x, &r);
   if (!ok) set_error(errval);
   else if (result) *result = r;
   return ok;
+}
+
+/* Keeps prompt and printing policy in the host; evaluation stays in libtau. */
+void tau_eval_stream(FILE *input, tau_form_callback callback, void *ctx) {
+  if (!input || !callback) {
+    snprintf(last_error, sizeof last_error,
+             "tau_eval_stream: input and callback must be non-NULL");
+    return;
+  }
+  Rd reader = {input, 1};
+  for (;;) {
+    EvalNextCtx x = {&reader, NIL};
+    V *result;
+    if (protect(eval_next, &x, &result)) {
+      if (result == eof_marker) return;
+      callback(x.value, NULL, ctx);
+    } else {
+      set_error(errval);
+      char error[sizeof last_error];
+      snprintf(error, sizeof error, "%s", last_error);
+      int c;
+      while ((c = getc(input)) != '\n' && c != EOF) {}
+      callback(NULL, error, ctx);
+      if (c == EOF) return;
+    }
+  }
 }
 
 /* ---------- primitives for modules (import itself is in lib/core.tl) ---------- */
@@ -109,10 +144,10 @@ static void *gmp_alloc(size_t n) { return GC_MALLOC_ATOMIC(n); }
 static void *gmp_realloc(void *p, size_t old, size_t n) { (void)old; return GC_REALLOC(p, n); }
 static void gmp_free(void *p, size_t n) { (void)p; (void)n; }
 
-int tau_start(V *args) {
-  static int started;
-  if (started) return 1;
-  started = 1;
+static int tau_start(const char *const *args, size_t count) {
+  static int start_state; /* -1 failed, 0 not started, 1 ready */
+  if (start_state) return start_state > 0;
+  start_state = -1;
   GC_INIT();
   /* a write to a process that has exited fails with EPIPE instead of killing
    * the program; spawn restores the default for the commands it runs */
@@ -122,6 +157,9 @@ int tau_start(V *args) {
   GC_expand_hp(64 << 20); /* start big: avoids constant heap growth/unmapping */
   eof_marker = mk(T_NIL);
   init_symbols();
+  V *arglist = NIL, **tail = &arglist;
+  for (size_t i = 0; i < count; i++)
+    tail = push(tail, str(GC_STRDUP(args[i] ? args[i] : "")));
   init_prim_num();
   init_prim_coll();
   init_prim_misc();
@@ -133,22 +171,31 @@ int tau_start(V *args) {
   defprim("%builtin-module", p_builtin_module); defprim("%globals", p_globals);
 
   /* args: defined before the core library, so it is a core name (core/args) */
-  intern("args")->sym.gval = args;
+  intern("args")->sym.gval = arglist;
 
   /* Load the core library, then rebase it as the module `core` (see the end of
    * lib/core.tl), so redefining a core name in user code can't break it. */
   FILE *f = open_string(core);
-  int ok = tau_run_stream(f, NULL);
+  int ok = run_stream(f, NULL);
   fclose(f);
   V *forms;
   if (!ok) return 0;
   if (!read_all(open_string(core), &forms)) { set_error(errval); return 0; }
   intern("%core-forms")->sym.gval = forms;
-  return tau_eval_string("(%rebase-core)") != NULL;
+  if (!tau_eval_string("(%rebase-core)")) return 0;
+  start_state = 1;
+  return 1;
 }
 
 /* ---------- public API ---------- */
-bool tau_init(void) { return tau_start(NIL); }
+bool tau_init(void) { return tau_start(NULL, 0); }
+bool tau_init_args(const char *const *args, size_t count) {
+  if (count && !args) {
+    snprintf(last_error, sizeof last_error, "tau_init_args: args is NULL");
+    return false;
+  }
+  return tau_start(args, count);
+}
 const char *tau_last_error(void) { return last_error[0] ? last_error : "unknown error"; }
 void tau_set_module_dir(const char *dir) { module_dir = GC_STRDUP(dir ? dir : "."); }
 
@@ -172,7 +219,7 @@ tau_val *tau_eval(tau_val *form) {
 tau_val *tau_eval_string(const char *src) {
   FILE *f = open_string(src ? src : "");
   V *r = NULL;
-  int ok = tau_run_stream(f, &r);
+  int ok = run_stream(f, &r);
   fclose(f);
   return ok ? r : NULL;
 }
@@ -180,7 +227,7 @@ tau_val *tau_load_file(const char *path) {
   FILE *f = fopen(path, "r");
   if (!f) { snprintf(last_error, sizeof last_error, "cannot open %s", path); return NULL; }
   V *r = NULL;
-  int ok = tau_run_stream(f, &r);
+  int ok = run_stream(f, &r);
   fclose(f);
   return ok ? r : NULL;
 }

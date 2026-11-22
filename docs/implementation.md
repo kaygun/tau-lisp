@@ -85,10 +85,10 @@ to `lib/` adds a built-in module.
   (`eval_copy`), so data the program holds is never changed.
 - **Errors** are raised with `longjmp` to the innermost handler, carrying the
   error value in `errval`. `protect` (in `eval.c`) sets a handler and calls a
-  function; `try` and `%unwind-protect` use it, and the top level in `main.c`
-  sets its own handler for each form. Because the handler
-  is a C frame, a `try` body cannot be in tail position, while its catch
-  handler, which runs after the error is caught, can.
+  function; `try` and `%unwind-protect` use it, and `tau_eval_stream` in
+  `embed.c` catches errors per form so the host can report them and continue.
+  Because the handler is a C frame, a `try` body cannot be in tail position,
+  while its catch handler, which runs after the error is caught, can.
 
 ## Source layout
 
@@ -107,7 +107,7 @@ to `lib/` adds a built-in module.
 | `prim_str.c` | `format`, and string functions for the `string` module |
 | `prim_system.c` | POSIX time, pseudo-random, and regular-expression primitives |
 | `embed.c` | startup, loading the core library, `read-file`, `eval`, `symbol`, module search, and the embedding API of `tau_embed.h` |
-| `main.c` | REPL and script runner, on top of `embed.c` |
+| `main.c` | prompt and output policy for the public embedding API |
 In `lib/`, `core.tl` is the core library and each other file is the built-in
 module of the same name. The modules that wrap system facilities (`io`,
 `string`, `regex`, `random`, `time`) are thin layers over `%`-named primitives;

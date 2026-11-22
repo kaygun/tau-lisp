@@ -11,6 +11,14 @@
 static int failed, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failed++; fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); } } while (0)
 
+typedef struct { int values, errors; double last; } StreamResult;
+static void stream_result(tau_val *value, const char *error, void *ctx) {
+  StreamResult *r = ctx;
+  if (error) { r->errors++; return; }
+  r->values++;
+  r->last = tau_to_double(value);
+}
+
 static double num_of(const char *src) {
   tau_val *v = tau_eval_string(src);
   return v && tau_is_number(v) ? tau_to_double(v) : NAN;
@@ -107,6 +115,18 @@ int main(void) {
   CHECK(num_of("(import (gcd :from math)) (gcd 12 18)") == 6);
   CHECK(tau_eval_string("(import (nope :from no-such-module))") == NULL);
   CHECK(tau_load_file("/nonexistent/file.tl") == NULL);
+
+  /* The library stream runner reports one error and resumes on the next line. */
+  FILE *stream = tmpfile();
+  CHECK(stream != NULL);
+  if (stream) {
+    fputs("(+ 1 2)\n(error \"stream failure\")\n(+ 4 5)\n", stream);
+    rewind(stream);
+    StreamResult result = {0};
+    tau_eval_stream(stream, stream_result, &result);
+    fclose(stream);
+    CHECK(result.values == 2 && result.errors == 1 && result.last == 9);
+  }
 
   printf("embed: %d checks, %d failed\n", checks, failed);
   return failed != 0;

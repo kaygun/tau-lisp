@@ -19,6 +19,8 @@
 #define TAU_EMBED_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
 
 typedef struct V tau_val;
 /* A host primitive receives its evaluated arguments as a list. */
@@ -27,6 +29,8 @@ typedef tau_val *(*tau_prim)(tau_val *args);
 /* Starts the GC and loads the core library. Call once, early in main.
    Returns false (with tau_last_error) if the core library fails to load. */
 bool tau_init(void);
+/* Like tau_init, with the values exposed as the Lisp global `args`. */
+bool tau_init_args(const char *const *args, size_t count);
 
 /* The message of the last error, valid until the next tau_* call that can fail. */
 const char *tau_last_error(void);
@@ -38,6 +42,11 @@ tau_val *tau_eval(tau_val *form);
 tau_val *tau_eval_string(const char *src);   /* tau_eval(tau_read(src)) */
 /* Runs every form in a file; NULL if it cannot be opened or a form fails. */
 tau_val *tau_load_file(const char *path);
+/* Reads and evaluates one form at a time until EOF. The callback receives a
+   value with error == NULL, or NULL with an error message valid during the
+   callback. Errors discard the rest of their input line, then continue. */
+typedef void (*tau_form_callback)(tau_val *value, const char *error, void *ctx);
+void tau_eval_stream(FILE *input, tau_form_callback callback, void *ctx);
 /* Calls a function value with a list of arguments. */
 tau_val *tau_apply(tau_val *fn, tau_val *args);
 
