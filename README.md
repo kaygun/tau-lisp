@@ -19,8 +19,9 @@ of Symbolic Expressions and Their Computation by Machine" (1960).
 You need a C11 compiler, GNU Make, the Boehm GC (`libgc`) and GMP (`libgmp`).
 
 ```sh
-make                  # build ./tau
-make test             # unit suites and output / process checks
+make                  # build ./tau and the embeddable library build/libtau.a
+make test             # unit suites, output / process checks, embedding API
+make install          # libtau.a, tau_embed.h, tau.pc under ~/local (PREFIX=...)
 make bench            # interpreter microbenchmarks
 ./tau                 # REPL (use rlwrap ./tau for line editing)
 ./tau script.tl a b   # run script.tl with args = ("a" "b")
@@ -28,6 +29,25 @@ make bench            # interpreter microbenchmarks
 
 A script stops at its first uncaught error. The REPL reports the error and
 goes on to the next form.
+
+## Embedding
+
+The interpreter is also a C library. A host program includes `tau_embed.h`
+and links with `pkg-config --cflags --libs tau` (that is `-ltau -lgc -lgmp -lm`):
+
+```c
+#include <tau_embed.h>
+
+tau_init();
+tau_val *v = tau_eval_string("(foldl + 0 (range 10))");
+if (v) printf("%g\n", tau_to_double(v));
+else fprintf(stderr, "%s\n", tau_last_error());
+```
+
+Host functions are added with `tau_defprim`, and raise errors with `tau_error`.
+Values are collected by the Boehm GC, which does not scan `malloc`'d memory: a
+value kept only there must be held with `tau_pin_val`. The header documents the
+whole API, and `tests/embed_test.c` uses all of it.
 
 ## A quick tour
 

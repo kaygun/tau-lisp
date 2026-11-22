@@ -17,7 +17,9 @@
  *   prim_io.c    streams (files, devices, processes)
  *   prim_str.c   string functions for the string module
  *   prim_system.c  random numbers, time and regexes for their modules
- *   main.c       driver, load, the core library
+ *   embed.c      startup, the core library, module primitives, the embedding
+ *                API (tau_embed.h)
+ *   main.c       REPL and script runner
  *   ../lib/core.tl  the core library, in tau-lisp (macros, small functions)
  *   ../lib/NAME.tl   built-in modules such as io, compiled in like core.tl
  *
@@ -151,6 +153,10 @@ V *apply(V *f, V *args);
 /* Call fn(ctx), catching an error: 1 with the result in *r, or 0 with the
  * error in errval. */
 int protect(V *(*fn)(void *), void *ctx, V **r);
+
+/* embed.c (the public API is in tau_embed.h) */
+int tau_start(V *args);              /* GC, primitives, core library; args = the script's args */
+int tau_run_stream(FILE *f, V **r);  /* evaluate every form in f: 1 with the last value, or 0 */
 
 /* primitives: PRIM(p_foo) { ... } defines one, with its argument list a */
 #define PRIM(name) static V *name(__attribute__((unused)) V *a)

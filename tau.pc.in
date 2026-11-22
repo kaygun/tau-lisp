@@ -1,0 +1,10 @@
+prefix=@PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: tau
+Description: Embeddable tau-lisp interpreter
+Version: 0.1
+Requires: bdw-gc gmp
+Libs: -L${libdir} -ltau -lm
+Cflags: -I${includedir}

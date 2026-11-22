@@ -34,7 +34,7 @@ tau-lisp too, and call C primitives for system operations.
 
 The Makefile turns `lib/core.tl` into `build/core.inc`, and every other
 `lib/*.tl` into an entry of `build/stdlib.inc`, as C string literals that
-`main.c` includes. The core library is evaluated at startup and then rebased
+`embed.c` includes. The core library is evaluated at startup and then rebased
 as the module `core`; the other modules are loaded when imported. Adding a file
 to `lib/` adds a built-in module.
 
@@ -106,7 +106,8 @@ to `lib/` adds a built-in module.
 | `prim_io.c` | streams over files, devices and processes; their errors |
 | `prim_str.c` | `format`, and string functions for the `string` module |
 | `prim_system.c` | POSIX time, pseudo-random, and regular-expression primitives |
-| `main.c` | REPL, file runner, `read-file`, `eval`, `symbol`, module search, loading the core library |
+| `embed.c` | startup, loading the core library, `read-file`, `eval`, `symbol`, module search, and the embedding API of `tau_embed.h` |
+| `main.c` | REPL and script runner, on top of `embed.c` |
 In `lib/`, `core.tl` is the core library and each other file is the built-in
 module of the same name. The modules that wrap system facilities (`io`,
 `string`, `regex`, `random`, `time`) are thin layers over `%`-named primitives;
@@ -114,12 +115,13 @@ module of the same name. The modules that wrap system facilities (`io`,
 
 ## Tests and benchmarks
 
-`make test` runs two kinds of test:
+`make test` runs three kinds of test:
 
 | File | What it checks |
 |---|---|
 | `tests/unit.tl` | the unit suites in `tests/unit/` (`core`, `collections`, `libraries`, `io`, `errors`), written with the [`test` module](libraries.md#the-test-module); values and exact error messages |
 | `tests/test.tl` | printed output, module loading, I/O and uncaught errors, compared line by line with `tests/expected.txt` |
+| `tests/embed_test.c` | the embedding API from a C host linked against `libtau.a`: evaluation, errors, host primitives and callbacks, pinned values across collections |
 
 To add unit tests, add a `deftest` to the suite that fits, or create a new file
 `tests/unit/name.tl` that imports `deftest` and `check` from `test`, and add
