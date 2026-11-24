@@ -43,19 +43,21 @@ to `lib/` adds a built-in module.
 - **Values** are tagged structs managed by the Boehm GC.
 - **Integers** are a `long` while they fit and a GMP `mpz_t` (`T_BIG`)
   otherwise. Every arithmetic primitive tries the `long` case first, with
-  overflow checks, and only then uses GMP. Results are canonical: `big()` turns
+  overflow checks, and only then uses GMP. Results are canonical: `take_big()` turns
   any result that fits back into a `long`, so a `T_BIG` is never equal to a
   `T_INT` and `=` and hashing need no cross-kind cases. GMP allocates through
   the GC (`GC_MALLOC_ATOMIC`), so big integers are collected like other values.
-- **Environments** are association lists of `(symbol . value)` pairs. A
-  function value holds the environment it was created in; a call binds the
-  parameters on top of it. Global definitions are stored on the symbols.
+- **Environments** are linked records containing a symbol and its value.
+  Functions capture their lexical environment. Named functions add their
+  self-binding when created, and each call adds parameter bindings. Global
+  definitions are stored on the symbols.
 - **Vectors** are arrays whose buffer is shared between versions. Each value
   records its own length, and the buffer records how much of it is filled. If a
   value ends exactly where the filled part ends, adding an element writes into
   the spare space (no copy), and older versions are unaffected because they
   never look past their own length. Appending with `conj` therefore takes
-  amortized constant time. Replacing an element copies the array.
+  amortized constant time. A call to `assoc` copies the array on its first
+  replacement and applies subsequent replacements to private storage.
 - **Maps and sets** are persistent hash tries (`hamt.c`). Each node has 16
   slots, indexed by 4 bits of a 64-bit hash per level. An update copies only
   the nodes on the path to the key, at most 16 levels and about 4 for a million
@@ -84,7 +86,7 @@ to `lib/` adds a built-in module.
   form, so a call site expands once. `eval` of a quoted form works on a copy
   (`eval_copy`), so data the program holds is never changed.
 - **Errors** are raised with `longjmp` to the innermost handler, carrying the
-  error value in `errval`. `protect` (in `eval.c`) sets a handler and calls a
+  error value in `errval`. `protect` (in `error.c`) sets a handler and calls a
   function; `try` and `%unwind-protect` use it, and `tau_eval_stream` in
   `embed.c` catches errors per form so the host can report them and continue.
   Because the handler is a C frame, a `try` body cannot be in tail position,
@@ -94,20 +96,39 @@ to `lib/` adds a built-in module.
 
 | File | Contents |
 |---|---|
-| `tau.h` | value type and shared declarations |
-| `value.c` | objects, symbols, errors, equality, vectors, `get`, primitive registration |
+| `tau.h` | public C/C++ embedding API |
+| `tau_internal.h` | internal value type and `tau__*`-namespaced declarations |
+| `value.c` | objects, symbols, equality, primitive registration |
+| `collection.c` | persistent vectors, generic collection operations, shared traversal |
+| `error.c` | raised values, protected calls, and cleanup shared by `try` and `%unwind-protect` |
 | `hamt.c` | hash tries for maps and sets, value hashing |
 | `print.c` | printer |
-| `read.c` | reader |
-| `eval.c` | environments, patterns, quasiquote, special forms, `try` and `protect`, macro expansion, holes, `recur`, eval/apply |
+| `read.c` | single-form reader and protected reads of whole sources |
+| `env.c` | lexical bindings and structural patterns |
+| `eval.c` | quasiquote, special forms, macro expansion, holes, `recur`, eval/apply |
 | `prim_num.c` | numbers, with GMP fallbacks; `%mod-mul`, `%mod-exp` and `%isqrt` for the `math` module |
-| `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl`, `compare`, sorting |
+| `prim_coll.c` | collections, `range`, `map`, `filter`, `foldl` |
+| `prim_order.c` | ordering across value types and stable sorting |
 | `prim_misc.c` | equality, types, output, errors (`throw`, `%unwind-protect`), `apply`, boxes for `memoize` |
 | `prim_io.c` | streams over files, devices and processes; their errors |
 | `prim_str.c` | `format`, and string functions for the `string` module |
 | `prim_system.c` | POSIX time, pseudo-random, and regular-expression primitives |
-| `embed.c` | startup, loading the core library, `read-file`, `eval`, `symbol`, module search, and the embedding API of `tau_embed.h` |
+| `module.c` | built-in module sources, filesystem search, and primitives used by `import` |
+| `embed.c` | startup, loading the core library, and the embedding API of `tau.h` |
 | `main.c` | prompt and output policy for the public embedding API |
+
+The CLI uses only the public embedding API. Startup registers the C primitives
+before evaluating the generated `core.inc`. Tau's `import` implementation in
+`lib/core.tl` handles naming and caching, and calls `module.c` to read built-in
+sources from `stdlib.inc` or find files. The reader and evaluator share the
+value and collection implementation. `value.c` and `hamt.c` depend on each
+other because structural equality looks up trie entries and trie lookups
+compare keys.
+
+`seq`, the higher-order collection primitives, and sorting share traversal.
+They read lists and vectors directly and traverse sets and maps in trie order.
+Maps yield `[key value]` pairs. Only `seq` needs to turn the input into a list.
+
 In `lib/`, `core.tl` is the core library and each other file is the built-in
 module of the same name. The modules that wrap system facilities (`io`,
 `string`, `regex`, `random`, `time`) are thin layers over `%`-named primitives;
@@ -121,7 +142,7 @@ module of the same name. The modules that wrap system facilities (`io`,
 |---|---|
 | `tests/unit.tl` | the unit suites in `tests/unit/` (`core`, `collections`, `libraries`, `io`, `errors`), written with the [`test` module](libraries.md#the-test-module); values and exact error messages |
 | `tests/test.tl` | printed output, module loading, I/O and uncaught errors, compared line by line with `tests/expected.txt` |
-| `tests/embed_test.c` | the embedding API from a C host linked against `libtau.a`: evaluation, errors, host primitives and callbacks, pinned values across collections |
+| `tests/embed_test.c` | the embedding API from a host linked against both `libtau.a` and `libtau.so`: evaluation, collections, errors, host primitives, userdata, output redirection, pinned values |
 
 To add unit tests, add a `deftest` to the suite that fits, or create a new file
 `tests/unit/name.tl` that imports `deftest` and `check` from `test`, and add

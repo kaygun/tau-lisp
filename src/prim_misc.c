@@ -1,5 +1,5 @@
 /* Equality, types, output, strings, errors (throw, %unwind-protect), apply. */
-#include "tau.h"
+#include "tau_internal.h"
 
 /* (= a b ...) is structural equality; use == to compare numbers by value */
 PRIM(p_eq) {
@@ -10,9 +10,9 @@ PRIM(p_eq) {
 PRIM(p_type) { return type_kw(arg(&a, "type")); }
 
 /* ---------- output and strings ---------- */
-PRIM(p_print) { puts(join(a, 1, " ")); return NIL; }   /* strings keep their quotes */
-PRIM(p_println) { puts(join(a, 0, " ")); return NIL; } /* strings print raw */
-PRIM(p_str) { return str(join(a, 0, "")); }
+PRIM(p_print) { fprintf(current_out(), "%s\n", join(a, 1, " ")); return NIL; }   /* strings keep their quotes */
+PRIM(p_println) { fprintf(current_out(), "%s\n", join(a, 0, " ")); return NIL; } /* strings print raw */
+PRIM(p_str) { return mkstr(join(a, 0, "")); }
 PRIM(p_error) { die("%s", join(a, 0, "")); }
 
 /* (apply f arg ... coll) */
@@ -24,29 +24,29 @@ PRIM(p_apply) {
 }
 
 /* ---------- errors ---------- */
-/* Call (f), catching errors: 1 with *r set if it returned, 0 if it raised one
- * (left in errval). */
+/* Adapt a zero-argument Tau function to the protected C callback. */
 static V *call0(void *f) { return apply(f, NIL); }
 /* (%unwind-protect body cleanup): call (body), then (cleanup) whether body
  * returns or raises an error; an error is raised again after cleanup.
  * with-open and with-process are built on it. (try is a special form.) */
 PRIM(p_unwind_protect) {
-  V *body = arg(&a, "%unwind-protect"), *cleanup = arg(&a, "%unwind-protect"), *r;
-  int ok = protect(call0, body, &r);
-  V *err = errval;
-  apply(cleanup, NIL);
-  if (!ok) raise_value(err);
-  return r;
+  V *body = arg(&a, "%unwind-protect"), *cleanup = arg(&a, "%unwind-protect");
+  return protect_cleanup(call0, body, call0, cleanup);
 }
 PRIM(p_throw) { raise_value(arg(&a, "throw")); }
 
 /* A box is a private mutable cell, used only by memoize for its cache: the
  * box never leaves the memoized function's closure, so tau-lisp code cannot
  * observe the mutation. */
+static V *box_arg(V **a, const char *who) {
+  V *b = arg(a, who);
+  if (!iscons(b)) die("%s: expected a box, got %s", who, tname(b));
+  return b;
+}
 PRIM(p_box) { return cons(arg(&a, "%box"), NIL); }
-PRIM(p_unbox) { return car(arg(&a, "%unbox")); }
+PRIM(p_unbox) { return car(box_arg(&a, "%unbox")); }
 PRIM(p_box_set) {
-  V *b = arg(&a, "%box-set!");
+  V *b = box_arg(&a, "%box-set!");
   return car(b) = arg(&a, "%box-set!");
 }
 

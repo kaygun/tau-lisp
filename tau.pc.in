@@ -4,7 +4,7 @@ includedir=${prefix}/include
 
 Name: tau
 Description: Embeddable tau-lisp interpreter
-Version: 0.1
+Version: @VERSION@
 Requires: bdw-gc gmp
 Libs: -L${libdir} -ltau -lm
 Cflags: -I${includedir}

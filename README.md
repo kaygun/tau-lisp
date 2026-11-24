@@ -19,24 +19,31 @@ of Symbolic Expressions and Their Computation by Machine" (1960).
 You need a C11 compiler, GNU Make, the Boehm GC (`libgc`) and GMP (`libgmp`).
 
 ```sh
-make                  # build ./tau and the embeddable library build/libtau.a
-make test             # unit suites, output / process checks, embedding API
-make install          # libtau.a, tau_embed.h, tau.pc under ~/local (PREFIX=...)
+make                  # build ./tau, build/libtau.a and build/libtau.so
+make test             # unit suites, output / process checks, static & shared embedding API
+make install          # tau, libtau.{a,so}, tau.h, tau.pc under ~/local (PREFIX=...)
+make uninstall        # remove those installed files (use the same PREFIX/DESTDIR)
 make bench            # interpreter microbenchmarks
 ./tau                 # REPL (use rlwrap ./tau for line editing)
 ./tau script.tl a b   # run script.tl with args = ("a" "b")
 ```
+
+Set `PREFIX` to change the install prefix. `DESTDIR` can stage the installation
+under a packaging root, for example `make install PREFIX=/usr DESTDIR=/tmp/pkg`.
+Installation also includes the Info manual (`info tau-lisp`) and the `tau(1)`
+man page (`man tau`). Building the Info manual requires GNU makeinfo.
 
 A script stops at its first uncaught error. The REPL reports the error and
 goes on to the next form.
 
 ## Embedding
 
-The interpreter is also a C library. A host program includes `tau_embed.h`
-and links with `pkg-config --cflags --libs tau` (that is `-ltau -lgc -lgmp -lm`):
+The interpreter is also a C/C++ library (`libtau.a` and `libtau.so`). A host
+program includes `tau.h` and links with `pkg-config --cflags --libs tau`
+(that is `-ltau -lgc -lgmp -lm`):
 
 ```c
-#include <tau_embed.h>
+#include <tau.h>
 
 tau_init();
 tau_val *v = tau_eval_string("(foldl + 0 (range 10))");
@@ -44,10 +51,11 @@ if (v) printf("%g\n", tau_to_double(v));
 else fprintf(stderr, "%s\n", tau_last_error());
 ```
 
-Host functions are added with `tau_defprim`, and raise errors with `tau_error`.
-Values are collected by the Boehm GC, which does not scan `malloc`'d memory: a
-value kept only there must be held with `tau_pin_val`. The header documents the
-whole API, and `tests/embed_test.c` uses all of it.
+Host functions are added with `tau_defprim` / `tau_defprim_ctx`, opaque host
+objects with `tau_userdata`, and errors are raised with `tau_error` or
+`tau_throw`. Values are collected by the Boehm GC, which does not scan
+`malloc`'d memory: a value kept only there must be held with `tau_pin_val`.
+The header documents the whole API, and `tests/embed_test.c` exercises it.
 
 ## A quick tour
 
@@ -109,7 +117,8 @@ An error can be any value. `try` catches it, with optional `catch` and
 | [Implementation notes](docs/implementation.md) | how the interpreter works, the source files, and the tests |
 | [Examples](examples/README.md) | programs from a language tour to graph algorithms, number theory and a theorem prover |
 
-The [documentation index](docs/README.md) also says where to look up a name.
+The [documentation index](docs/README.md) also says where to look up a name;
+installed manuals are available through `info tau-lisp` and `man tau`.
 
 ## Repository layout
 

@@ -20,17 +20,24 @@
 
 (defun difference (c & cs) (foldl (lambda (acc d) (foldl disj acc d)) (%as-set c) cs))
 (defun symmetric-difference (a b)
-  (union (difference a b) (difference b a)))
+  (let ((a (%as-set a)) (b (%as-set b)))
+    (union (difference a b) (difference b a))))
 
 (defun subset? (a b) (let ((b (%as-set b))) (every? (lambda (x) (contains? b x)) a)))
 (defun superset? (a b) (subset? b a))
-(defun disjoint? (a b) (= (count (%intersect a b)) 0))
+(defun disjoint? (a b)
+  (let ((a (%as-set a)) (b (%as-set b)))
+    (if (> (count a) (count b))
+        (disjoint? b a)
+        (every? (lambda (x) (not (contains? b x))) a))))
 
 ; ---------- constructions ----------
 (defun power-set (c)                           ; the set of all subsets
   (foldl (lambda (ps x) (into ps (map (lambda (s) (conj s x)) ps))) #{#{}} (%as-set c)))
 
-(defun subsets (c k) (%subsets (seq (%as-set c)) k (count c)))   ; the subsets with k elements
+(defun subsets (c k)                           ; the subsets with k elements
+  (let ((s (%as-set c)))
+    (%subsets (seq s) k (count s))))
 (defun %subsets (xs k n)                       ; n is the length of the list xs
   (cond ((= k 0) #{#{}})
         ((< n k) #{})
@@ -44,4 +51,4 @@
          #{[]} cs))
 
 (defun partition-by (f c)                      ; a map from (f x) to the set of such x
-  (foldl (lambda (m x) (assoc m (f x) (conj (get m (f x) #{}) x))) {} c))
+  (foldl (lambda (m x) (let ((k (f x))) (assoc m k (conj (get m k #{}) x)))) {} c))

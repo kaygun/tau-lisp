@@ -1,5 +1,5 @@
 /* Time, pseudo-random numbers, and POSIX regular expressions. */
-#include "tau.h"
+#include "tau_internal.h"
 
 #include <regex.h>
 #include <errno.h>
@@ -25,7 +25,7 @@ PRIM(p_random_int) {
 }
 PRIM(p_random_shuffle) { /* Fisher-Yates, into a fresh vector */
   V *c = arg(&a, "shuffle");
-  V *v = c->t == T_VEC ? vcopy(c, c->vec.n) : from_list(T_VEC, seq(c));
+  V *v = c->t == T_VEC ? vec_suffix(c, 0) : from_list(T_VEC, seq(c));
   for (int i = v->vec.n; i > 1; i--) {
     long j = random_below(i, "shuffle");
     V *tmp = v->vec.e[i - 1]; v->vec.e[i - 1] = v->vec.e[j]; v->vec.e[j] = tmp;
@@ -103,8 +103,20 @@ PRIM(p_regex_replace) { /* (replace pattern s new): every match, replaced by the
   char *buf;
   size_t len, offset = 0, slen = strlen(s);
   FILE *out = open_memstream(&buf, &len);
-  regmatch_t m;
-  while (regexec(&re, s + offset, 1, &m, offset ? REG_NOTBOL : 0) == 0) {
+  for (;;) {
+    regmatch_t m;
+    int flags = offset ? REG_NOTBOL : 0;
+#ifdef REG_STARTEND
+    /* Supply the remaining length so regexec need not scan the suffix for NUL. */
+    size_t remaining = slen - offset;
+    regoff_t end_offset = (regoff_t)remaining;
+    if (end_offset >= 0 && (size_t)end_offset == remaining) {
+      m.rm_so = 0;
+      m.rm_eo = end_offset;
+      flags |= REG_STARTEND;
+    }
+#endif
+    if (regexec(&re, s + offset, 1, &m, flags) != 0) break;
     size_t start = offset + (size_t)m.rm_so, end = offset + (size_t)m.rm_eo;
     fwrite(s + offset, 1, start - offset, out);
     fputs(replacement, out);

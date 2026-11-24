@@ -7,7 +7,7 @@
  * 64-bit hash collisions. Updates copy only the nodes on the path to the key.
  * Deletion removes nodes that become empty, but does not collapse nodes that
  * are left with a single entry. */
-#include "tau.h"
+#include "tau_internal.h"
 
 #include <string.h>
 
@@ -62,20 +62,31 @@ static uint64_t hash(V *x) {
 }
 
 /* ---------- nodes ---------- */
+/* Single-allocation trie node: shares the (t, lit) prefix with struct tau_val
+ * so slot type checks (s->t == T_NODE) work without a second allocation. */
+typedef struct {
+  int t;
+  int lit;
+  V *k[WIDTH];
+} HNode;
+
+static inline HNode *as_node(V *v) { return (HNode *)v; }
+
 static V *node(V *from) {
-  V *n = mk(T_NODE);
-  n->node.k = GC_MALLOC(WIDTH * sizeof(V *));
-  if (from) memcpy(n->node.k, from->node.k, WIDTH * sizeof(V *));
-  return n;
+  HNode *n = GC_MALLOC(sizeof(HNode));
+  n->t = T_NODE;
+  if (from) memcpy(n->k, as_node(from)->k, WIDTH * sizeof(V *));
+  return (V *)n;
 }
 static int slot(uint64_t h, int d) { return (int)(h >> (BITS * d)) & (WIDTH - 1); }
 
 /* the entry for key k, or NULL */
 V *hm_find(V *c, V *k) {
-  uint64_t h = hash(k);
   V *n = c->vec.root;
+  if (!n) return NULL;
+  uint64_t h = hash(k);
   for (int d = 0; n; d++) {
-    V *s = n->node.k[slot(h, d)];
+    V *s = as_node(n)->k[slot(h, d)];
     if (!s) return NULL;
     if (d == LAST) {
       for (; iscons(s); s = cdr(s)) if (equal(car(car(s)), k)) return car(s);
@@ -92,7 +103,7 @@ V *hm_find(V *c, V *k) {
  * was already present and keep is set; then n is returned unchanged. */
 static V *ins(V *n, int d, uint64_t h, V *e, int keep, int *st) {
   int i = slot(h, d);
-  V *s = n ? n->node.k[i] : NULL, *ns;
+  V *s = n ? as_node(n)->k[i] : NULL, *ns;
   if (d == LAST) { /* collision list: replace in place of the old entry, or prepend */
     ns = NIL;
     *st = 1;
@@ -118,14 +129,14 @@ static V *ins(V *n, int d, uint64_t h, V *e, int keep, int *st) {
     ns = ins(ins(NULL, d + 1, hash(car(s)), s, 0, &ignore), d + 1, h, e, keep, st);
   }
   V *r = node(n);
-  r->node.k[i] = ns;
+  as_node(r)->k[i] = ns;
   return r;
 }
 
 /* remove key k below node n; returns the new node, or NULL if it is empty */
 static V *del(V *n, int d, uint64_t h, V *k, int *removed) {
   int i = slot(h, d);
-  V *s = n->node.k[i], *ns = NULL;
+  V *s = as_node(n)->k[i], *ns = NULL;
   if (!s) return n;
   if (d == LAST) {
     V *out = NIL;
@@ -140,8 +151,8 @@ static V *del(V *n, int d, uint64_t h, V *k, int *removed) {
   }
   if (!*removed) return n;
   V *r = node(n);
-  r->node.k[i] = ns;
-  for (int j = 0; j < WIDTH; j++) if (r->node.k[j]) return r;
+  as_node(r)->k[i] = ns;
+  for (int j = 0; j < WIDTH; j++) if (as_node(r)->k[j]) return r;
   return NULL;
 }
 
@@ -168,9 +179,10 @@ V *map_del(V *m, V *k) {
 }
 
 /* ---------- iteration ---------- */
-static void walk(V *n, int d, V **out, int *j, int pairs) {
+static void walk(V *n, int d, V **out, size_t *j, int pairs) {
+  HNode *hn = as_node(n);
   for (int i = 0; i < WIDTH; i++) {
-    V *s = n->node.k[i];
+    V *s = hn->k[i];
     if (!s) continue;
     if (d < LAST && s->t == T_NODE) { walk(s, d + 1, out, j, pairs); continue; }
     for (V *l = s; l; l = d == LAST && iscons(cdr(l)) ? cdr(l) : NULL) {
@@ -186,8 +198,10 @@ static void walk(V *n, int d, V **out, int *j, int pairs) {
  * traversal; count is c->vec.n. */
 V **entries(V *c) {
   if (c->t == T_VEC) return c->vec.e;
-  V **out = GC_MALLOC(sizeof(V *) * (size_t)(2 * c->vec.n) + 1);
-  int j = 0;
-  if (c->vec.root) walk(c->vec.root, 0, out, &j, c->t == T_MAP);
+  int pairs = c->t == T_MAP;
+  size_t count = entry_slots(c);
+  V **out = GC_MALLOC(sizeof(V *) * (count ? count : 1));
+  size_t j = 0;
+  if (c->vec.root) walk(c->vec.root, 0, out, &j, pairs);
   return out;
 }

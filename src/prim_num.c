@@ -3,8 +3,8 @@
  * the division is exact, otherwise a float; quot/mod are integer division.
  * Integers are longs (T_INT) while they fit; every operation has a fast path
  * for those and moves to GMP (T_BIG) when a result overflows or an argument
- * is already big. big() turns a result that fits back into a T_INT. */
-#include "tau.h"
+ * is already big. take_big() turns a result that fits back into a T_INT. */
+#include "tau_internal.h"
 
 #include <limits.h>
 #include <math.h>
@@ -23,12 +23,18 @@ static double ratio(mpz_srcptr p, mpz_srcptr q) {
   return ldexp(dp / dq, (int)(ep - eq));
 }
 
+/* Borrow a big operand's limbs. Small operands use a temporary GMP integer. */
+static mpz_srcptr integer_operand(V *v, mpz_ptr tmp) {
+  if (v->t == T_BIG) return v->z;
+  mpz_init_set_si(tmp, v->i);
+  return tmp;
+}
+
 enum { ADD, SUB, MUL, DIV };
 static V *big_arith(int op, V *x, V *y) {
-  mpz_t p, q, r;
-  mpz_inits(p, q, r, NULL);
-  get_mpz(p, x);
-  get_mpz(q, y);
+  mpz_t px, qy, r;
+  mpz_srcptr p = integer_operand(x, px), q = integer_operand(y, qy);
+  mpz_init(r);
   switch (op) {
   case ADD: mpz_add(r, p, q); break;
   case SUB: mpz_sub(r, p, q); break;
@@ -38,7 +44,7 @@ static V *big_arith(int op, V *x, V *y) {
     if (!mpz_divisible_p(p, q)) return flt(ratio(p, q));
     mpz_divexact(r, p, q);
   }
-  return big(r);
+  return take_big(r);
 }
 static V *arith(int op, V *x, V *y) {
   if (x->t == T_INT && y->t == T_INT) {
@@ -63,11 +69,13 @@ static V *arith(int op, V *x, V *y) {
  * from their first argument; with one argument they apply it to the identity,
  * so (- x) is 0 - x and (/ x) is 1 / x. */
 static V *fold(V *a, int op, const char *who) {
-  V *id = num(op == ADD || op == SUB ? 0 : 1), *acc = id;
-  if (op == SUB || op == DIV) {
-    acc = narg(&a, who);
-    if (a == NIL) return arith(op, id, acc);
+  if (!iscons(a)) {
+    if (op == ADD || op == MUL) return num(op == ADD ? 0 : 1);
+    die("%s: too few arguments", who);
   }
+  V *acc = narg(&a, who);
+  if (!iscons(a) && (op == SUB || op == DIV))
+    return arith(op, num(op == SUB ? 0 : 1), acc);
   while (iscons(a)) acc = arith(op, acc, narg(&a, who));
   return acc;
 }
@@ -98,7 +106,7 @@ PRIM(p_quot) {
     mpz_t q, r;
     mpz_inits(q, r, NULL);
     big_divmod(vx, vy, q, r);
-    return big(q);
+    return take_big(q);
   }
   long x = vx->i, y = vy->i;
   if (!y) die("division by zero");
@@ -109,19 +117,15 @@ PRIM(p_quot) {
 PRIM(p_mod) {
   V *x = narg(&a, "mod"), *y = narg(&a, "mod");
   /* the result is never negative: 0 <= (mod x y) < |y| */
+  if (!isint(x) || !isint(y)) {
+    double r = fmod(num_dbl(x), num_dbl(y));
+    return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
+  }
   if (x->t == T_BIG || y->t == T_BIG) {
-    if (!isint(x) || !isint(y)) {
-      double r = fmod(num_dbl(x), num_dbl(y));
-      return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
-    }
     mpz_t q, r;
     mpz_inits(q, r, NULL);
     big_divmod(x, y, q, r);
-    return big(r);
-  }
-  if (x->t != T_INT || y->t != T_INT) {
-    double r = fmod(num_dbl(x), num_dbl(y));
-    return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
+    return take_big(r);
   }
   if (!y->i) die("division by zero");
   if (y->i == -1) return num(0);
@@ -175,7 +179,7 @@ static V *to_int(V *a, double (*fn)(double), const char *who) {
   if (d >= (double)LONG_MIN && d < -(double)LONG_MIN) return num((long)d);
   mpz_t z;
   mpz_init_set_d(z, d);
-  return big(z);
+  return take_big(z);
 }
 PRIM(p_int) { return to_int(a, trunc, "int"); }
 PRIM(p_floor) { return to_int(a, floor, "floor"); }
@@ -220,7 +224,7 @@ PRIM(p_pow) {
   mpz_init(z);
   get_mpz(z, x);
   mpz_pow_ui(z, z, (unsigned long)y->i);
-  return big(z);
+  return take_big(z);
 }
 
 /* Modular arithmetic and integer roots for the math module. With longs,
@@ -241,7 +245,7 @@ PRIM(p_mod_mul) {
   get_mpz(p, x); get_mpz(q, y); get_mpz(n, m);
   mpz_mul(p, p, q);
   mpz_mod(p, p, n);
-  return big(p);
+  return take_big(p);
 }
 PRIM(p_mod_exp) {
   V *b = int_arg(&a, "mod-exp"), *e = int_arg(&a, "mod-exp"), *m = modulus_arg(&a, "mod-exp");
@@ -256,7 +260,7 @@ PRIM(p_mod_exp) {
   mpz_inits(x, k, n, NULL);
   get_mpz(x, b); get_mpz(k, e); get_mpz(n, m);
   mpz_powm(x, x, k, n);
-  return big(x);
+  return take_big(x);
 }
 PRIM(p_isqrt) { /* the largest r with r * r <= n */
   V *n = int_arg(&a, "isqrt");
@@ -265,7 +269,7 @@ PRIM(p_isqrt) { /* the largest r with r * r <= n */
   mpz_init(z);
   get_mpz(z, n);
   mpz_sqrt(z, z);
-  return big(z);
+  return take_big(z);
 }
 
 void init_prim_num(void) {

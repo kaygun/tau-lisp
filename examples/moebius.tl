@@ -13,6 +13,6 @@
   (loop ((mus [1]))
     (if (>= (count mus) n) mus (recur (conj mus (next-mu mus))))))
 
-(def mus (moebius-table 1000))
-(println "mu(1..30):" (seq/take 30 mus))
+(def mus (moebius-table 3000))
+(println "mu(1..3000):" (seq/take 3000 mus))
 (println "Mertens M(1000):" (sum mus))

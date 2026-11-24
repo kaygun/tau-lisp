@@ -1,5 +1,5 @@
 /* Driver: prompt and output policy around the public embedding API. */
-#include "tau_embed.h"
+#include "tau.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,11 +39,10 @@ int main(int argc, char **argv) {
   char *slash = strrchr(dir, '/');
   if (slash) *slash = 0;
   tau_set_module_dir(slash ? dir : ".");
+  free(dir);
   if (!tau_load_file(argv[1])) {
     fprintf(stderr, "error: %s\n", tau_last_error());
-    free(dir);
     return 1;
   }
-  free(dir);
   return 0;
 }

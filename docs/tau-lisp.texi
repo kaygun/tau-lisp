@@ -1,0 +1,180 @@
+\input texinfo
+@setfilename tau-lisp.info
+@settitle tau-lisp Manual
+
+@copying
+Copyright @copyright{} 2026 tau-lisp contributors.
+
+This manual is free documentation; you may redistribute it and/or modify it
+under the terms of the GNU Free Documentation License, version 1.3 or any
+later version published by the Free Software Foundation.
+@end copying
+
+@titlepage
+@title tau-lisp
+@subtitle A small Lisp-1 interpreter
+@author tau-lisp contributors
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@contents
+@ifnottex
+@node Top
+@top tau-lisp
+
+tau-lisp is a small Lisp-1 written in C11. It provides an interactive REPL,
+script execution, a persistent collection library, and a C embedding API.
+
+@menu
+* Running tau::                 Start the REPL or run a script.
+* Language overview::           Basic syntax and evaluation.
+* Modules and libraries::       Imports and standard modules.
+* Embedding in C::              Link the interpreter into a host program.
+* Build and installation::      Build, install and remove tau-lisp.
+* Further documentation::       Full repository references.
+* Copying::                     License for this manual.
+@end menu
+@end ifnottex
+
+@node Running tau
+@chapter Running tau
+
+Invoke @command{tau} without arguments to start the REPL:
+
+@example
+tau
+@end example
+
+At an interactive terminal, @code{τ> } is the prompt and each successful
+form's value is printed. An evaluation error is reported and the REPL
+continues with the next form. At non-interactive input, forms are evaluated
+without printing their values. Input can be piped into the REPL:
+
+@example
+printf '(+ 1 2)\n' | tau
+@end example
+
+Run a file by passing its path. Remaining arguments are available in the
+Lisp global @code{args} as strings:
+
+@example
+tau program.tl first second
+@end example
+
+A script stops at its first uncaught error. Errors are printed to standard
+error and produce a nonzero exit status.
+
+@node Language overview
+@chapter Language overview
+
+Expressions include arbitrary precision integers, floating point numbers,
+strings, symbols, keywords, lists, vectors, sets and hash maps. @code{nil} is
+the only false value; @code{t} is true. Collections are persistent: operations
+return new values and leave their inputs unchanged.
+
+@example
+(def square (lambda (x) (* x x)))
+(map square [1 2 3])       ; => [1 4 9]
+(if nil "no" "yes")       ; => "yes"
+@end example
+
+Definitions use @code{def} or @code{defun}. Functions are created with
+@code{lambda}; @code{let}, @code{match}, @code{loop} and @code{recur} provide
+local bindings, pattern matching and looping. Quote and quasiquote construct
+data without evaluating it. Calls with @code{_} in argument positions create
+functions with holes for later arguments.
+
+@example
+(defun describe (x)
+  (match x
+    (@{:kind :point :x px :y py@} [px py])
+    (_ :unknown)))
+
+((+ 10 _) 5)             ; => 15
+@end example
+
+All collection literals evaluate their elements. Use quote or quasiquote when
+literal data is needed. @code{nil} is false and empty; every other value is
+true. See @ref{Further documentation} for the complete syntax and semantics.
+
+@node Modules and libraries
+@chapter Modules and libraries
+
+Use @code{import} to load a module. Modules shipped with tau-lisp are built in
+and need no external files:
+
+@example
+(import string)
+(string/upper "hello")
+@end example
+
+The standard modules cover sequences, sets, mathematics, strings, I/O,
+regular expressions, random values, time and testing. A module can also be
+loaded from a @file{.tl} file. The interpreter searches the script's directory
+and the directories in @env{TAU_PATH}.
+
+@node Embedding in C
+@chapter Embedding in C
+
+The public API is declared in @file{tau.h}; link with @code{-ltau -lgc
+-lgmp -lm}. A minimal host program is:
+
+@example
+#include <stdio.h>
+#include <tau.h>
+
+int main(void) @{
+  if (!tau_init()) return 1;
+  tau_val *v = tau_eval_string("(+ 1 2)");
+  if (!v) @{
+    fprintf(stderr, "%s\\n", tau_last_error());
+    return 1;
+  @}
+  puts(tau_to_text(v, true));
+  return 0;
+@}
+@end example
+
+Use @code{pkg-config --cflags --libs tau} to obtain compiler and linker flags.
+The Boehm garbage collector does not scan memory allocated by ordinary
+@code{malloc}; values kept only in such memory must be held with
+@code{tau_pin_val}. Consult the header for callback, error and lifetime rules.
+
+@node Build and installation
+@chapter Build and installation
+
+Build requirements are a C11 compiler, GNU Make, Boehm GC and GMP. From the
+source tree, run:
+
+@example
+make
+make install PREFIX=/usr DESTDIR=/tmp/package
+@end example
+
+The default prefix is @file{$HOME/local}. Installation places the REPL in
+@file{bin/tau}, the static and shared libraries in @file{lib/libtau.a} and
+@file{lib/libtau.so}, the public header in @file{include/tau.h}, pkg-config
+metadata in @file{lib/pkgconfig/tau.pc}, this manual in @file{share/info}, and
+the man page in @file{share/man/man1}. Use the same @code{PREFIX} and
+@code{DESTDIR} values with @code{make uninstall} to remove the installed files.
+
+@node Further documentation
+@chapter Further documentation
+
+The source distribution contains detailed references:
+
+@itemize
+@item @file{docs/language.md}: syntax, special forms, patterns and errors.
+@item @file{docs/core.md}: built-in functions and core macros.
+@item @file{docs/modules.md}: module lookup and module authoring.
+@item @file{docs/libraries.md}: standard library reference.
+@item @file{docs/implementation.md}: runtime design and source layout.
+@end itemize
+
+@node Copying
+@unnumbered Copying
+@insertcopying
+
+@bye

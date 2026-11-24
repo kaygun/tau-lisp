@@ -1,12 +1,10 @@
 /* Primitive operations on lists, vectors, sets and maps; all return new
  * values. Functions built from these (foldr, reverse, keys, ...) are in
  * lib/core.tl. */
-#include "tau.h"
+#include "tau_internal.h"
 
 #include <limits.h>
 #include <string.h>
-#include <math.h>
-#include <stdlib.h>
 
 /* ---------- lists ---------- */
 PRIM(p_cons) { V *x = arg(&a, "cons"); return cons(x, arg(&a, "cons")); }
@@ -53,13 +51,21 @@ PRIM(p_seq) { return seq(arg(&a, "seq")); }
 /* ---------- updates ---------- */
 PRIM(p_assoc) { /* (assoc coll k v ...) */
   V *c = arg(&a, "assoc");
+  int copied = 0;
   while (iscons(a)) {
     V *k = arg(&a, "assoc"), *v = arg(&a, "assoc");
     if (c->t == T_MAP) c = map_put(c, k, v);
     else if (c->t != T_VEC) die("assoc: %s is not a map or vector", tname(c));
     else if (k->t != T_INT || k->i < 0 || k->i > c->vec.n) die("assoc: index out of range");
     else if (k->i == c->vec.n) c = vec_push(c, v);
-    else { c = vcopy(c, c->vec.n); c->vec.e[k->i] = v; }
+    else {
+      /* Once copied, every intermediate version is private to this call. */
+      if (!copied) {
+        c = vec_suffix(c, 0);
+        copied = 1;
+      }
+      c->vec.e[k->i] = v;
+    }
   }
   return c;
 }
@@ -84,12 +90,16 @@ PRIM(p_conj) {
  * removed from *a; the result is the type, or dflt without the option.
  * Collections are never keywords, so the option cannot be mistaken for one. */
 static int result_type(V **a, int dflt, const char *who) {
-  for (V **p = a; iscons(*p); p = &cdr(*p)) {
-    if (car(*p)->t != T_SYM || strcmp(car(*p)->sym.name, ":type")) continue;
-    if (!iscons(cdr(*p))) die("%s: :type needs a value", who);
-    V *t = car(cdr(*p));
+  for (V *p = *a; iscons(p); p = cdr(p)) {
+    if (car(p)->t != T_SYM || strcmp(car(p)->sym.name, ":type")) continue;
+    if (!iscons(cdr(p))) die("%s: :type needs a value", who);
+    V *t = car(cdr(p));
     const char *n = iskw(t) ? t->sym.name + 1 : "";
-    *p = cdr(cdr(*p));
+    /* apply can pass a caller-owned list. Copy the prefix before the option. */
+    V *args = NIL, **tail = &args;
+    for (V *l = *a; l != p; l = cdr(l)) tail = push(tail, car(l));
+    *tail = cdr(cdr(p));
+    *a = args;
     if (!strcmp(n, "list")) return T_CONS;
     if (!strcmp(n, "vector")) return T_VEC;
     if (!strcmp(n, "set")) return T_SET;
@@ -104,132 +114,60 @@ PRIM(p_map) { /* (map f coll ... [:type t]) : stops at the shortest */
   int out = result_type(&a, -1, "map");
   V *first = arg(&a, "map");
   if (out < 0) out = first->t == T_MAP ? T_CONS : first->t;
-  V *seqs = cons(seq(first), NIL), **st = &cdr(seqs);
-  for (; iscons(a); a = cdr(a)) st = push(st, seq(car(a)));
-  V *head = NIL, **t = &head;
+  V *head = NIL, **tail = &head;
+  CollIter input = coll_iter(first);
+  if (!iscons(a)) {
+    if (first->t == T_VEC && out == T_VEC) {
+      V *r = coll(T_VEC, first->vec.n);
+      for (int i = 0; i < r->vec.n; i++) r->vec.e[i] = apply1(f, first->vec.e[i]);
+      return r;
+    }
+    for (V *x; (x = coll_next(&input));) tail = push(tail, apply1(f, x));
+    return from_list(out, head);
+  }
+
+  size_t n = (size_t)list_length(a) + 1;
+  CollIter *inputs = GC_MALLOC(n * sizeof(*inputs));
+  inputs[0] = input;
+  for (size_t i = 1; i < n; i++, a = cdr(a)) inputs[i] = coll_iter(car(a));
   for (;;) {
     V *args = NIL, **at = &args;
-    for (V *s = seqs; iscons(s); s = cdr(s)) {
-      if (!iscons(car(s))) return from_list(out, head);
-      at = push(at, car(car(s)));
-      car(s) = cdr(car(s)); /* seqs is a private scratch list */
+    for (size_t i = 0; i < n; i++) {
+      V *x = coll_next(&inputs[i]);
+      if (!x) return from_list(out, head);
+      at = push(at, x);
     }
-    t = push(t, apply(f, args));
+    tail = push(tail, apply(f, args));
   }
 }
+
 PRIM(p_filter) { /* (filter pred coll [:type t]) */
   V *f = arg(&a, "filter");
   int out = result_type(&a, -1, "filter");
-  V *c = arg(&a, "filter"), *head = NIL, **t = &head;
-  for (V *l = seq(c); iscons(l); l = cdr(l))
-    if (apply(f, cons(car(l), NIL)) != NIL) t = push(t, car(l));
-  return from_list(out < 0 ? c->t : out, head);
+  V *c = arg(&a, "filter");
+  if (out < 0) out = c->t;
+  CollIter input = coll_iter(c);
+  if (c->t == T_VEC && out == T_VEC) {
+    V *r = coll(T_VEC, 0);
+    for (V *x; (x = coll_next(&input));)
+      if (apply1(f, x) != NIL) r = vec_push(r, x);
+    return r;
+  }
+  V *head = NIL, **tail = &head;
+  for (V *x; (x = coll_next(&input));)
+    if (apply1(f, x) != NIL) tail = push(tail, x);
+  return from_list(out, head);
 }
+
 /* (foldl f acc coll) = (f (f (f acc x1) x2) x3) */
 PRIM(p_foldl) {
-  V *f = arg(&a, "foldl"), *acc = arg(&a, "foldl");
-  for (V *l = seq(arg(&a, "foldl")); iscons(l); l = cdr(l)) acc = apply(f, list2(acc, car(l)));
+  V *f = arg(&a, "foldl"), *acc = arg(&a, "foldl"), *c = arg(&a, "foldl");
+  CollIter input = coll_iter(c);
+  for (V *x; (x = coll_next(&input));) acc = apply2(f, acc, x);
   return acc;
 }
 
-
-/* ---------- ordering ----------
- * Compare ordered collections lexicographically, and sets/maps after sorting
- * their contents. Opaque values use their address as a final in-process order. */
-static int compare(V *x, V *y);
-static int cmp_values(const void *a, const void *b) {
-  return compare(*(V *const *)a, *(V *const *)b);
-}
-static int cmp_int(long x, long y) { return (x > y) - (x < y); }
-static int cmp_ptr(V *x, V *y) {
-  uintptr_t a = (uintptr_t)x, b = (uintptr_t)y;
-  return (a > b) - (a < b);
-}
-/* the elements of a set, or the keys of a map, in compare's order */
-static V **sorted_keys(V *c) {
-  size_t n = (size_t)c->vec.n, w = c->t == T_MAP ? 2 : 1;
-  V **e = entries(c), **k = GC_MALLOC(sizeof(V *) * n + 1);
-  for (size_t i = 0; i < n; i++) k[i] = e[w * i];
-  qsort(k, n, sizeof(V *), cmp_values);
-  return k;
-}
-static int compare(V *x, V *y) {
-  if (isnum(x) && isnum(y)) {
-    if (x->t == T_INT && y->t == T_INT) return cmp_int(x->i, y->i);
-    int xnan = x->t == T_FLT && isnan(x->d), ynan = y->t == T_FLT && isnan(y->d);
-    if (xnan || ynan) return xnan - ynan;  /* NaN sorts after every other number */
-    int c = num_cmp(x, y);
-    return c ? c : cmp_int(x->t == T_FLT, y->t == T_FLT); /* ties: an int before a float */
-  }
-  if (x->t != y->t) return (x->t > y->t) - (x->t < y->t);
-  switch (x->t) {
-  case T_STR: return cmp_int(strcmp(x->str, y->str), 0);
-  case T_SYM: return cmp_int(strcmp(x->sym.name, y->sym.name), 0);
-  case T_CONS: {
-    V *a = x, *b = y;
-    while (iscons(a) && iscons(b)) {
-      int c = compare(car(a), car(b));
-      if (c) return c;
-      a = cdr(a); b = cdr(b);
-    }
-    if (iscons(a) || iscons(b)) return iscons(a) - iscons(b);
-    return compare(a, b); /* dotted tails are values too */
-  }
-  case T_VEC: {
-    int n = x->vec.n < y->vec.n ? x->vec.n : y->vec.n;
-    for (int i = 0; i < n; i++) {
-      int c = compare(x->vec.e[i], y->vec.e[i]);
-      if (c) return c;
-    }
-    return cmp_int(x->vec.n, y->vec.n);
-  }
-  case T_SET: case T_MAP: { /* sorted elements (map keys), then each key's values */
-    if (equal(x, y)) return 0;
-    long n = x->vec.n, m = y->vec.n;
-    V **a = sorted_keys(x), **b = sorted_keys(y);
-    for (long i = 0; i < n && i < m; i++) {
-      int c = compare(a[i], b[i]);
-      if (!c && x->t == T_MAP) c = compare(coll_get(x, a[i], NIL), coll_get(y, b[i], NIL));
-      if (c) return c;
-    }
-    return cmp_int(n, m);
-  }
-  case T_NIL: case T_TRUE: return 0;
-  default: return cmp_ptr(x, y);
-  }
-}
-PRIM(p_compare) { V *x = arg(&a, "compare"); return num(compare(x, arg(&a, "compare"))); }
-
-/* (%sort coll [less]): a stable merge sort into a list; less is a function
- * of two values, true when the first goes before the second. Pass it through
- * recursion so a nested sort or a caught callback error cannot leak state. */
-static int before(V *less, V *x, V *y) { /* does y go strictly before x? */
-  return less ? apply(less, list2(y, x)) != NIL : compare(y, x) < 0;
-}
-static void msort(V **e, V **tmp, long n, V *less) {
-  if (n < 2) return;
-  long h = n / 2;
-  msort(e, tmp, h, less);
-  msort(e + h, tmp, n - h, less);
-  long i = 0, j = h, k = 0;
-  while (i < h && j < n) tmp[k++] = before(less, e[i], e[j]) ? e[j++] : e[i++];
-  while (i < h) tmp[k++] = e[i++];
-  while (j < n) tmp[k++] = e[j++];
-  memcpy(e, tmp, sizeof(V *) * (size_t)n);
-}
-PRIM(p_sort) {
-  V *l = seq(arg(&a, "sort"));
-  V *less = iscons(a) ? car(a) : NULL;
-  long n = list_length(l);
-  V **e = GC_MALLOC(sizeof(V *) * (size_t)(2 * n + 1)), *head = NIL, **t = &head;
-  for (long i = 0; iscons(l); l = cdr(l), i++) e[i] = car(l);
-  msort(e, e + n, n, less);
-  for (long i = 0; i < n; i++) t = push(t, e[i]);
-  return head;
-}
-
 void init_prim_coll(void) {
-  defprim("compare", p_compare); defprim("%sort", p_sort);
   defprim("cons", p_cons); defprim("car", p_car); defprim("cdr", p_cdr);
   defprim("count", p_count); defprim("get", p_get); defprim("contains?", p_contains);
   defprim("seq", p_seq);

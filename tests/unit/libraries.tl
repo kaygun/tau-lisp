@@ -111,6 +111,7 @@
   (check (= (regex/find "é(.)" "xéy") ["éy" "y"]))
   (check (= (regex/replace "[0-9]+" "a12b3" "#") "a#b#"))
   (check (= (regex/replace "x*" "ab" "-") "-a-b-"))
+  (check (= (regex/replace "^a|b$" "aab" "x") "xax"))
   (check-error (regex/find "[" "x")))
 
 (deftest set-library
@@ -128,9 +129,13 @@
   (check (= (set/subsets #{1 2 3} 2) #{#{1 2} #{1 3} #{2 3}}))
   (check (= [(set/subsets #{1} 0) (set/subsets #{1} 2) (count (set/subsets (range 10) 3))]
             [#{#{}} #{} 120]))
+  (check (= [(set/subsets [1 1 2] 2) (set/subsets [1 1 2] 3)] [#{#{1 2}} #{}]))
   (check (= (set/product [1 2] [:a :b]) #{[1 :a] [1 :b] [2 :a] [2 :b]}))
   (check (= [(set/product) (set/product [1] [])] [#{[]} #{}]))
-  (check (= (set/partition-by (mod _ 3) (range 7)) {0 #{0 3 6} 1 #{1 4} 2 #{2 5}})))
+  (check (= (set/partition-by (mod _ 3) (range 7)) {0 #{0 3 6} 1 #{1 4} 2 #{2 5}}))
+  (let ((calls (%box 0)))
+    (set/partition-by (lambda (x) (%box-set! calls (inc (%unbox calls))) (mod x 2)) [1 2 3 4])
+    (check (= (%unbox calls) 4))))
 
 (deftest math-library
   (import math)

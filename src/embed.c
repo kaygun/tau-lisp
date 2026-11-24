@@ -1,83 +1,112 @@
-/* Embedding: interpreter startup, the module primitives, and the public API
- * of tau_embed.h. The REPL and script runner in main.c are built on it. */
+/* Embedding: interpreter startup and the public API
+ * of tau.h. The REPL and script runner in main.c are built on it. */
+#include "tau_internal.h"
 #include "tau.h"
-#include "tau_embed.h"
 
+#include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
-#include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
-static const char *module_dir = "."; /* searched first by import */
+static int start_state; /* -1 failed, 0 not started, 1 ready */
 static char last_error[512];
+static V *last_error_val;
+
+static void set_errorf(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(last_error, sizeof last_error, fmt ? fmt : "unknown error", ap);
+  va_end(ap);
+  last_error_val = NULL;
+}
 
 static void set_error(V *err) {
+  last_error_val = err;
   snprintf(last_error, sizeof last_error, "%s", err->t == T_STR ? err->str : vstr(err));
 }
 
+static bool require_init(const char *who) {
+  if (start_state > 0) return true;
+  set_errorf("%s: tau_init() has not been called", who);
+  return false;
+}
+
 /* ---------- reading and running forms ---------- */
-static FILE *open_string(const char *src) { return fmemopen((void *)src, strlen(src), "r"); }
-
-static V *read_forms(FILE *f) {
-  Rd r = {f, 1};
-  V *forms = NIL, **t = &forms;
-  for (V *x; (x = read1(&r)) != eof_marker;) t = push(t, x);
-  return forms;
+static FILE *open_string(const char *src) { /* src is nonempty */
+  FILE *f = open_source(src);
+  if (!f) set_errorf("failed to open input buffer");
+  return f;
+}
+static int read_string_forms(const char *src, V **forms) {
+  if (!src || !*src) { *forms = NIL; return 1; }
+  FILE *f = open_string(src);
+  if (!f) return 0;
+  if (!read_all_forms(f, forms)) { set_error(errval); return 0; }
+  return 1;
 }
 
-/* Every form in f, or 0 with errval set on a syntax error; f is closed. */
-static V *read_forms_c(void *f) { return read_forms(f); }
-static int read_all(FILE *f, V **forms) {
-  int ok = protect(read_forms_c, f, forms);
-  fclose(f);
-  return ok;
-}
-
-/* One reader/evaluator step shared by whole-stream and recoverable REPL APIs. */
-typedef struct { Rd *reader; V *value; } EvalNextCtx;
+/* One reader/evaluator step for both whole streams and the recoverable REPL. */
 static V *eval_next(void *ctx) {
-  EvalNextCtx *x = ctx;
-  V *form = read1(x->reader);
+  V *form = read1(ctx);
   if (form == eof_marker) return eof_marker;
-  x->value = eval(form, NIL);
-  if (x->value->t == T_RECUR) die("recur used outside a function or loop");
-  return x->value;
+  V *value = eval_top(form);
+  if (value->t == T_RECUR) die("recur used outside a function or loop");
+  return value;
 }
 
-/* Reads and evaluates all forms (including later forms after macro defs). */
-typedef struct { Rd reader; V *last; } RunCtx;
-static V *run_forms(void *vctx) {
-  RunCtx *x = vctx;
-  EvalNextCtx next = {&x->reader, NIL};
+static V *run_forms(void *ctx) {
+  V *last = NIL;
   for (;;) {
-    if (eval_next(&next) == eof_marker) return x->last;
-    x->last = next.value;
+    V *next = eval_next(ctx);
+    if (next == eof_marker) return last;
+    last = next;
   }
 }
+
+/* Evaluate each of a list of forms (unchanged: each runs as a copy). */
+static V *run_form_list(void *forms) {
+  V *last = NIL;
+  for (V *l = forms; iscons(l); l = cdr(l)) {
+    last = eval_copy(car(l));
+    if (last->t == T_RECUR) die("recur used outside a function or loop");
+  }
+  return last;
+}
+
 static int run_stream(FILE *f, V **result) {
-  RunCtx x = {{f, 1}, NIL};
+  Rd reader = {f, 1, 0};
   V *r;
-  int ok = protect(run_forms, &x, &r);
+  int ok = protect(run_forms, &reader, &r);
   if (!ok) set_error(errval);
   else if (result) *result = r;
+  return ok;
+}
+static int run_string(const char *src, V **result) {
+  if (!src || !*src) {
+    if (result) *result = NIL;
+    return 1;
+  }
+  FILE *f = open_string(src);
+  if (!f) return 0;
+  int ok = run_stream(f, result);
+  fclose(f);
   return ok;
 }
 
 /* Keeps prompt and printing policy in the host; evaluation stays in libtau. */
 void tau_eval_stream(FILE *input, tau_form_callback callback, void *ctx) {
+  if (!require_init(__func__)) return;
   if (!input || !callback) {
-    snprintf(last_error, sizeof last_error,
-             "tau_eval_stream: input and callback must be non-NULL");
+    set_errorf("tau_eval_stream: input and callback must be non-NULL");
     return;
   }
-  Rd reader = {input, 1};
+  Rd reader = {input, 1, 0};
   for (;;) {
-    EvalNextCtx x = {&reader, NIL};
+    reader.depth = 0;
     V *result;
-    if (protect(eval_next, &x, &result)) {
+    if (protect(eval_next, &reader, &result)) {
       if (result == eof_marker) return;
-      callback(x.value, NULL, ctx);
+      callback(result, NULL, ctx);
     } else {
       set_error(errval);
       char error[sizeof last_error];
@@ -87,50 +116,6 @@ void tau_eval_stream(FILE *input, tau_form_callback callback, void *ctx) {
       callback(NULL, error, ctx);
       if (c == EOF) return;
     }
-  }
-}
-
-/* ---------- primitives for modules (import itself is in lib/core.tl) ---------- */
-PRIM(p_read_file) { /* (read-file "path") : every form in the file, as a list */
-  const char *path = sarg(&a, "read-file");
-  FILE *f = fopen(path, "r");
-  if (!f) die("read-file: cannot open %s", path);
-  V *forms;
-  if (!read_all(f, &forms)) raise_value(errval);
-  return forms;
-}
-
-/* lib/NAME.tl files other than core.tl, compiled in by the Makefile as {name, source} */
-static const struct { const char *name, *src; } builtin_modules[] = {
-#include "stdlib.inc"
-    {NULL, NULL}};
-PRIM(p_builtin_module) { /* (%builtin-module "io") : the module's forms, or nil */
-  const char *m = sarg(&a, "%builtin-module");
-  for (int i = 0; builtin_modules[i].name; i++) {
-    if (strcmp(builtin_modules[i].name, m)) continue;
-    V *forms;
-    if (!read_all(open_string(builtin_modules[i].src), &forms)) raise_value(errval);
-    return forms;
-  }
-  return NIL;
-}
-PRIM(p_eval) { return eval_copy(arg(&a, "eval")); } /* (eval form), at top level */
-PRIM(p_globals) { return global_names(); }
-PRIM(p_symbol) { return intern(sarg(&a, "symbol")); }
-/* (%find-module "geo.shapes") : the path of geo/shapes.tl in the module
- * directory, the current directory, or a directory on $TAU_PATH; or nil */
-PRIM(p_find_module) {
-  char rel[256], path[1024];
-  snprintf(rel, sizeof rel, "%s.tl", sarg(&a, "%find-module"));
-  for (char *c = rel; *c && strcmp(c, ".tl"); c++) if (*c == '.') *c = '/';
-  const char *tau_path = getenv("TAU_PATH");
-  char *dirs = GC_STRDUP(tau_path ? tau_path : ""), *save = NULL;
-  const char *fixed[] = {module_dir, "."};
-  for (int i = 0;; i++) {
-    const char *dir = i < 2 ? fixed[i] : strtok_r(i == 2 ? dirs : NULL, ":", &save);
-    if (!dir) return NIL;
-    snprintf(path, sizeof path, "%s/%s", dir, rel);
-    if (access(path, R_OK) == 0) return str(GC_STRDUP(path));
   }
 }
 
@@ -145,7 +130,6 @@ static void *gmp_realloc(void *p, size_t old, size_t n) { (void)old; return GC_R
 static void gmp_free(void *p, size_t n) { (void)p; (void)n; }
 
 static int tau_start(const char *const *args, size_t count) {
-  static int start_state; /* -1 failed, 0 not started, 1 ready */
   if (start_state) return start_state > 0;
   start_state = -1;
   GC_INIT();
@@ -159,73 +143,89 @@ static int tau_start(const char *const *args, size_t count) {
   init_symbols();
   V *arglist = NIL, **tail = &arglist;
   for (size_t i = 0; i < count; i++)
-    tail = push(tail, str(GC_STRDUP(args[i] ? args[i] : "")));
+    tail = push(tail, mkstr(GC_STRDUP(args[i] ? args[i] : "")));
   init_prim_num();
   init_prim_coll();
+  init_prim_order();
   init_prim_misc();
   init_prim_io();
   init_prim_str();
   init_prim_system();
-  defprim("read-file", p_read_file); defprim("eval", p_eval);
-  defprim("symbol", p_symbol); defprim("%find-module", p_find_module);
-  defprim("%builtin-module", p_builtin_module); defprim("%globals", p_globals);
+  init_modules();
 
   /* args: defined before the core library, so it is a core name (core/args) */
   intern("args")->sym.gval = arglist;
 
   /* Load the core library, then rebase it as the module `core` (see the end of
    * lib/core.tl), so redefining a core name in user code can't break it. */
-  FILE *f = open_string(core);
-  int ok = run_stream(f, NULL);
-  fclose(f);
-  V *forms;
-  if (!ok) return 0;
-  if (!read_all(open_string(core), &forms)) { set_error(errval); return 0; }
+  V *forms, *r;
+  if (!read_string_forms(core, &forms)) return 0;
+  if (!protect(run_form_list, forms, &r)) { set_error(errval); return 0; }
   intern("%core-forms")->sym.gval = forms;
-  if (!tau_eval_string("(%rebase-core)")) return 0;
+  if (!run_string("(%rebase-core)", NULL)) return 0;
   start_state = 1;
   return 1;
 }
 
-/* ---------- public API ---------- */
-bool tau_init(void) { return tau_start(NULL, 0); }
+/* ---------- lifecycle & configuration ---------- */
+const char *tau_version(void) { return TAU_VERSION_STRING; }
+bool tau_init(void) { return tau_start(NULL, 0) != 0; }
 bool tau_init_args(const char *const *args, size_t count) {
   if (count && !args) {
-    snprintf(last_error, sizeof last_error, "tau_init_args: args is NULL");
+    set_errorf("tau_init_args: args is NULL");
     return false;
   }
-  return tau_start(args, count);
+  return tau_start(args, count) != 0;
 }
-const char *tau_last_error(void) { return last_error[0] ? last_error : "unknown error"; }
-void tau_set_module_dir(const char *dir) { module_dir = GC_STRDUP(dir ? dir : "."); }
+bool tau_is_initialized(void) { return start_state > 0; }
 
+void tau_set_module_dir(const char *dir) {
+  module_set_dir(dir, start_state > 0);
+}
+void tau_set_output(FILE *out) {
+  tau_out = out;
+  io_set_stdout(out);
+}
+FILE *tau_get_output(void) { return current_out(); }
+
+/* ---------- errors ---------- */
+const char *tau_last_error(void) { return last_error[0] ? last_error : "unknown error"; }
+tau_val *tau_last_error_val(void) { return last_error_val; }
+void tau_clear_error(void) { last_error[0] = 0; last_error_val = NULL; }
+
+TAU_NORETURN void tau_error(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vdie(fmt, ap);
+}
+TAU_NORETURN void tau_throw(tau_val *val) { raise_value(val ? val : NIL); }
+
+/* ---------- reading, evaluation & calls ---------- */
 tau_val *tau_read(const char *src) {
+  if (!require_init(__func__)) return NULL;
   V *forms;
-  if (!read_all(open_string(src ? src : ""), &forms)) {
-    set_error(errval);
-    return NULL;
-  }
-  return cons(S_do, forms);
+  return read_string_forms(src, &forms) ? cons(S_do, forms) : NULL;
 }
 
 static V *eval_c(void *form) { return eval_copy(form); }
 tau_val *tau_eval(tau_val *form) {
+  if (!require_init(__func__)) return NULL;
+  if (!form) { set_errorf("tau_eval: form is NULL"); return NULL; }
   V *r;
-  if (!form) return NULL;
   if (!protect(eval_c, form, &r)) { set_error(errval); return NULL; }
-  if (r->t == T_RECUR) { snprintf(last_error, sizeof last_error, "recur used outside a function or loop"); return NULL; }
+  if (r->t == T_RECUR) { set_errorf("recur used outside a function or loop"); return NULL; }
   return r;
 }
 tau_val *tau_eval_string(const char *src) {
-  FILE *f = open_string(src ? src : "");
+  if (!require_init(__func__)) return NULL;
   V *r = NULL;
-  int ok = run_stream(f, &r);
-  fclose(f);
-  return ok ? r : NULL;
+  return run_string(src, &r) ? r : NULL;
 }
 tau_val *tau_load_file(const char *path) {
+  if (!require_init(__func__)) return NULL;
+  if (!path) { set_errorf("tau_load_file: path is NULL"); return NULL; }
   FILE *f = fopen(path, "r");
-  if (!f) { snprintf(last_error, sizeof last_error, "cannot open %s", path); return NULL; }
+  if (!f) { set_errorf("cannot open %s", path); return NULL; }
   V *r = NULL;
   int ok = run_stream(f, &r);
   fclose(f);
@@ -235,18 +235,48 @@ tau_val *tau_load_file(const char *path) {
 typedef struct { V *fn, *args; } ApplyCtx;
 static V *apply_c(void *vctx) { ApplyCtx *x = vctx; return apply(x->fn, x->args); }
 tau_val *tau_apply(tau_val *fn, tau_val *args) {
-  ApplyCtx x = {fn, args};
+  if (!require_init(__func__)) return NULL;
+  if (!fn) { set_errorf("tau_apply: fn is NULL"); return NULL; }
+  ApplyCtx x = {fn, args ? args : NIL};
   V *r;
   if (!protect(apply_c, &x, &r)) { set_error(errval); return NULL; }
   return r;
 }
+tau_val *tau_call(tau_val *fn, size_t argc, tau_val *const *argv) {
+  if (!require_init(__func__)) return NULL;
+  if (!fn) { set_errorf("tau_call: fn is NULL"); return NULL; }
+  if (argc && !argv) { set_errorf("tau_call: argv is NULL"); return NULL; }
+  V *args = NIL, **t = &args;
+  for (size_t i = 0; i < argc; i++) t = push(t, argv[i] ? argv[i] : NIL);
+  return tau_apply(fn, args);
+}
 
-void tau_defprim(const char *name, tau_prim fn) { defprim(GC_STRDUP(name), fn); }
-void tau_define(const char *name, tau_val *v) { intern(name)->sym.gval = v; }
-tau_val *tau_global(const char *name) { return intern(name)->sym.gval; }
+/* ---------- globals & host primitives ---------- */
+void tau_defprim(const char *name, tau_prim fn) {
+  if (!require_init(__func__) || !name || !fn) return;
+  defprim(GC_STRDUP(name), fn);
+}
+tau_val *tau_make_prim(const char *name, tau_prim_ctx fn, void *ctx) {
+  if (!require_init(__func__) || !fn) return NULL;
+  return mkprim(GC_STRDUP(name ? name : "host-fn"), NULL, fn, ctx);
+}
+void tau_defprim_ctx(const char *name, tau_prim_ctx fn, void *ctx) {
+  if (!require_init(__func__) || !name || !fn) return;
+  tau_define(name, tau_make_prim(name, fn, ctx));
+}
+void tau_define(const char *name, tau_val *v) {
+  if (!require_init(__func__) || !name) return;
+  intern(name)->sym.gval = v ? v : NIL;
+}
+tau_val *tau_global(const char *name) {
+  if (!require_init(__func__) || !name) return NULL;
+  return intern(name)->sym.gval;
+}
 
+/* ---------- GC pinning ---------- */
 struct tau_pin { V *v; };
 tau_pin *tau_pin_val(tau_val *v) {
+  if (!require_init(__func__)) return NULL;
   tau_pin *p = GC_MALLOC_UNCOLLECTABLE(sizeof *p); /* a root, scanned by the GC */
   p->v = v;
   return p;
@@ -254,37 +284,153 @@ tau_pin *tau_pin_val(tau_val *v) {
 tau_val *tau_pinned(const tau_pin *p) { return p ? p->v : NULL; }
 void tau_unpin(tau_pin *p) { if (p) GC_FREE(p); }
 
-_Noreturn void tau_error(const char *fmt, ...) {
-  va_list ap;
-  va_start(ap, fmt);
-  char *msg;
-  if (vasprintf(&msg, fmt, ap) < 0) msg = NULL;
-  va_end(ap);
-  V *s = str(GC_STRDUP(msg ? msg : "out of memory"));
-  free(msg);
-  raise_value(s);
-}
-
+/* ---------- scalar constructors ---------- */
 tau_val *tau_nil(void) { return NIL; }
 tau_val *tau_true(void) { return TRUE; }
-tau_val *tau_int(long i) { return num(i); }
-tau_val *tau_float(double d) { return flt(d); }
-tau_val *tau_string(const char *s) { return str(GC_STRDUP(s ? s : "")); }
-tau_val *tau_cons(tau_val *a, tau_val *d) { return cons(a, d); }
+tau_val *tau_bool(bool b) { return b ? TRUE : NIL; }
+tau_val *tau_int(long i) { return require_init(__func__) ? num(i) : NULL; }
+tau_val *tau_float(double d) { return require_init(__func__) ? flt(d) : NULL; }
+tau_val *tau_string(const char *s) {
+  return require_init(__func__) ? mkstr(GC_STRDUP(s ? s : "")) : NULL;
+}
+tau_val *tau_string_n(const char *s, size_t len) {
+  if (!require_init(__func__)) return NULL;
+  return (!s || len == 0) ? mkstr("") : strn(s, len);
+}
+tau_val *tau_symbol(const char *name) {
+  return (require_init(__func__) && name && *name) ? intern(name) : NULL;
+}
+tau_val *tau_keyword(const char *name) {
+  if (!require_init(__func__) || !name || !*name) return NULL;
+  if (name[0] == ':') return intern(name);
+  char stack[256];
+  size_t n = strlen(name);
+  char *buf = n + 2 <= sizeof stack ? stack : GC_MALLOC_ATOMIC(n + 2);
+  buf[0] = ':';
+  memcpy(buf + 1, name, n + 1);
+  return intern(buf);
+}
 
-bool tau_is_nil(const tau_val *v) { return v->t == T_NIL; }
-bool tau_is_true(const tau_val *v) { return v->t == T_TRUE; }
-bool tau_is_pair(const tau_val *v) { return v->t == T_CONS; }
-bool tau_is_number(const tau_val *v) { return isnum((V *)v); }
-bool tau_is_int(const tau_val *v) { return isint((V *)v); }
-bool tau_is_string(const tau_val *v) { return v->t == T_STR; }
-bool tau_is_symbol(const tau_val *v) { return v->t == T_SYM; }
-tau_val *tau_car(tau_val *v) { return iscons(v) ? car(v) : NIL; }
-tau_val *tau_cdr(tau_val *v) { return iscons(v) ? cdr(v) : NIL; }
-double tau_to_double(tau_val *v) { return isnum(v) ? num_dbl(v) : 0.0; }
-const char *tau_string_value(tau_val *v) {
+/* ---------- opaque host userdata ---------- */
+static void userdata_finalize(void *obj, void *data) {
+  (void)data;
+  V *v = obj;
+  if (v->ud.finalizer) {
+    v->ud.finalizer(v->ud.ptr);
+    v->ud.finalizer = NULL;
+  }
+}
+tau_val *tau_userdata(const char *tag, void *ptr, tau_finalizer finalizer) {
+  if (!require_init(__func__)) return NULL;
+  V *v = mk(T_USERDATA);
+  v->ud.tag = tag ? GC_STRDUP(tag) : NULL;
+  v->ud.ptr = ptr;
+  v->ud.finalizer = finalizer;
+  if (finalizer) GC_register_finalizer(v, userdata_finalize, NULL, NULL, NULL);
+  return v;
+}
+bool tau_is_userdata(const tau_val *v, const char *tag) {
+  if (!v || v->t != T_USERDATA) return false;
+  if (!tag) return true;
+  return v->ud.tag && strcmp(v->ud.tag, tag) == 0;
+}
+void *tau_userdata_ptr(const tau_val *v, const char *tag) {
+  return tau_is_userdata(v, tag) ? v->ud.ptr : NULL;
+}
+const char *tau_userdata_tag(const tau_val *v) {
+  return (v && v->t == T_USERDATA) ? v->ud.tag : NULL;
+}
+
+/* ---------- predicates & inspection ---------- */
+bool tau_is_nil(const tau_val *v) { return v && v->t == T_NIL; }
+bool tau_is_true(const tau_val *v) { return v && v->t == T_TRUE; }
+bool tau_is_bool(const tau_val *v) { return v && (v->t == T_NIL || v->t == T_TRUE); }
+bool tau_is_pair(const tau_val *v) { return v && v->t == T_CONS; }
+bool tau_is_number(const tau_val *v) { return v && isnum((V *)v); }
+bool tau_is_int(const tau_val *v) { return v && isint((V *)v); }
+bool tau_is_float(const tau_val *v) { return v && v->t == T_FLT; }
+bool tau_is_string(const tau_val *v) { return v && v->t == T_STR; }
+bool tau_is_symbol(const tau_val *v) { return v && v->t == T_SYM; }
+bool tau_is_keyword(const tau_val *v) { return v && iskw((V *)v); }
+bool tau_is_vector(const tau_val *v) { return v && v->t == T_VEC; }
+bool tau_is_map(const tau_val *v) { return v && v->t == T_MAP; }
+bool tau_is_set(const tau_val *v) { return v && v->t == T_SET; }
+bool tau_is_fn(const tau_val *v) { return v && (v->t == T_FN || v->t == T_PRIM); }
+
+bool tau_equal(const tau_val *a, const tau_val *b) {
+  if (!a || !b) return a == b;
+  return equal((V *)a, (V *)b) != 0;
+}
+bool tau_to_int(const tau_val *v, long *out) {
+  if (!v || v->t != T_INT) return false;
+  if (out) *out = v->i;
+  return true;
+}
+double tau_to_double(const tau_val *v) { return v && isnum((V *)v) ? num_dbl((V *)v) : 0.0; }
+const char *tau_string_value(const tau_val *v) {
+  if (!v) return NULL;
   return v->t == T_STR ? v->str : v->t == T_SYM ? v->sym.name : NULL;
 }
 const char *tau_to_text(tau_val *v, bool readable) {
+  if (!v || !require_init(__func__)) return NULL;
   return readable ? vstr(v) : join(cons(v, NIL), 0, "");
 }
+
+/* ---------- lists ---------- */
+tau_val *tau_cons(tau_val *a, tau_val *d) {
+  return require_init(__func__) ? cons(a ? a : NIL, d ? d : NIL) : NULL;
+}
+tau_val *tau_car(tau_val *v) { return v && iscons(v) ? car(v) : NIL; }
+tau_val *tau_cdr(tau_val *v) { return v && iscons(v) ? cdr(v) : NIL; }
+size_t tau_list_len(const tau_val *v) {
+  return v && iscons((V *)v) ? (size_t)list_length((V *)v) : 0;
+}
+
+/* ---------- vectors ---------- */
+tau_val *tau_vec_new(void) { return require_init(__func__) ? coll(T_VEC, 0) : NULL; }
+tau_val *tau_vec_from(tau_val *const *elems, size_t n) {
+  if (!require_init(__func__) || n > (size_t)INT_MAX || (n && !elems)) return NULL;
+  V *v = coll(T_VEC, (int)n);
+  for (size_t i = 0; i < n; i++) v->vec.e[i] = elems[i] ? elems[i] : NIL;
+  return v;
+}
+tau_val *tau_vec_push(tau_val *vec, tau_val *elem) {
+  return (require_init(__func__) && vec && vec->t == T_VEC) ? vec_push(vec, elem ? elem : NIL) : NULL;
+}
+size_t tau_vec_len(const tau_val *vec) { return (vec && vec->t == T_VEC) ? (size_t)vec->vec.n : 0; }
+tau_val *tau_vec_get(const tau_val *vec, size_t index) {
+  return (vec && vec->t == T_VEC && index < (size_t)vec->vec.n) ? vec->vec.e[index] : NULL;
+}
+
+/* ---------- maps ---------- */
+tau_val *tau_map_new(void) { return require_init(__func__) ? coll(T_MAP, 0) : NULL; }
+tau_val *tau_map_put(tau_val *map, tau_val *key, tau_val *val) {
+  return (require_init(__func__) && map && map->t == T_MAP && key)
+             ? map_put(map, key, val ? val : NIL)
+             : NULL;
+}
+tau_val *tau_map_del(tau_val *map, tau_val *key) {
+  return (require_init(__func__) && map && map->t == T_MAP && key) ? map_del(map, key) : NULL;
+}
+tau_val *tau_map_get(const tau_val *map, tau_val *key) {
+  if (!map || map->t != T_MAP || !key) return NULL;
+  V *e = hm_find((V *)map, key);
+  return e ? cdr(e) : NULL;
+}
+size_t tau_map_len(const tau_val *map) { return (map && map->t == T_MAP) ? (size_t)map->vec.n : 0; }
+tau_val *tau_map_entries(const tau_val *map) {
+  return (require_init(__func__) && map && map->t == T_MAP) ? seq((V *)map) : NULL;
+}
+
+/* ---------- sets ---------- */
+tau_val *tau_set_new(void) { return require_init(__func__) ? coll(T_SET, 0) : NULL; }
+tau_val *tau_set_add(tau_val *set, tau_val *elem) {
+  return (require_init(__func__) && set && set->t == T_SET && elem) ? set_add(set, elem) : NULL;
+}
+tau_val *tau_set_del(tau_val *set, tau_val *elem) {
+  return (require_init(__func__) && set && set->t == T_SET && elem) ? map_del(set, elem) : NULL;
+}
+bool tau_set_has(const tau_val *set, tau_val *elem) {
+  return set && set->t == T_SET && elem && hm_find((V *)set, elem) != NULL;
+}
+size_t tau_set_len(const tau_val *set) { return (set && set->t == T_SET) ? (size_t)set->vec.n : 0; }

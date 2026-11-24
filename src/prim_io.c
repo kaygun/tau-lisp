@@ -6,7 +6,7 @@
  * write vectors of byte values 0-255). For a process, stderr can be merged
  * into the output stream, collected separately in a temporary file (read with
  * %io-errors), or left on the terminal. */
-#include "tau.h"
+#include "tau_internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -64,6 +64,9 @@ static V *stream_arg(V **a, const char *who, int kind) {
   return s;
 }
 
+/* option keywords, interned once by init_prim_io */
+static V *K_read, *K_write, *K_binary, *K_text, *K_stderr, *K_merge, *K_separate, *K_inherit;
+
 /* options: a mode keyword, :binary or :text, and :stderr followed by
  * :merge, :separate or :inherit */
 typedef struct { V *mode; int binary; V *err; } Opts;
@@ -71,8 +74,8 @@ static Opts options(V *a, const char *who, V *dflt) {
   Opts o = {dflt, 0, NULL};
   for (; iscons(a); a = cdr(a)) {
     V *k = car(a);
-    if (k == intern(":binary") || k == intern(":text")) o.binary = k == intern(":binary");
-    else if (k == intern(":stderr") && iscons(cdr(a))) o.err = car(a = cdr(a));
+    if (k == K_binary || k == K_text) o.binary = k == K_binary;
+    else if (k == K_stderr && iscons(cdr(a))) o.err = car(a = cdr(a));
     else if (iskw(k)) o.mode = k;
     else die("%s: unexpected option %s", who, vstr(k));
   }
@@ -82,7 +85,7 @@ static Opts options(V *a, const char *who, V *dflt) {
 /* (%io-open path option ...) with mode :read (default) :write :append :update */
 PRIM(p_open) {
   const char *path = sarg(&a, "open");
-  Opts o = options(a, "open", intern(":read"));
+  Opts o = options(a, "open", K_read);
   static const char *modes[][2] = {{":read", "r"}, {":write", "w"}, {":append", "a"}, {":update", "r+"}};
   const char *mode = NULL;
   for (int i = 0; i < 4; i++) if (o.mode == intern(modes[i][0])) mode = modes[i][1];
@@ -110,12 +113,12 @@ static _Noreturn void spawn_failed(FILE *err, int fd1, int fd2, pid_t pid) {
  * for :write. */
 PRIM(p_spawn) {
   V *cmd = arg(&a, "spawn");
-  Opts o = options(a, "spawn", intern(":read"));
-  int writing = o.mode == intern(":write");
-  if (!writing && o.mode != intern(":read")) die("spawn: mode must be :read or :write, got %s", vstr(o.mode));
-  V *how = o.err ? o.err : intern(writing ? ":separate" : ":merge");
-  if (how == intern(":merge") && writing) die("spawn: :stderr :merge needs :read; use :separate");
-  if (how != intern(":merge") && how != intern(":separate") && how != intern(":inherit"))
+  Opts o = options(a, "spawn", K_read);
+  int writing = o.mode == K_write;
+  if (!writing && o.mode != K_read) die("spawn: mode must be :read or :write, got %s", vstr(o.mode));
+  V *how = o.err ? o.err : writing ? K_separate : K_merge;
+  if (how == K_merge && writing) die("spawn: :stderr :merge needs :read; use :separate");
+  if (how != K_merge && how != K_separate && how != K_inherit)
     die("spawn: :stderr must be :merge, :separate or :inherit, got %s", vstr(how));
 
   const char **argv;
@@ -134,7 +137,7 @@ PRIM(p_spawn) {
     }
   }
   FILE *err = NULL;
-  if (how == intern(":separate") && !(err = tmpfile()))
+  if (how == K_separate && !(err = tmpfile()))
     die("spawn: cannot create a file for stderr: %s", strerror(errno));
   int fd[2];
   if (pipe(fd) < 0) spawn_failed(err, -1, -1, -1);
@@ -145,7 +148,7 @@ PRIM(p_spawn) {
   if (pid < 0) spawn_failed(err, mine, theirs, -1);
   if (pid == 0) {
     dup2(theirs, writing ? 0 : 1);
-    if (how == intern(":merge")) dup2(theirs, 2);
+    if (how == K_merge) dup2(theirs, 2);
     if (err) dup2(fileno(err), 2);
     close(theirs);
     signal(SIGPIPE, SIG_DFL); /* the interpreter ignores it; the command should not */
@@ -159,9 +162,11 @@ PRIM(p_spawn) {
   return owned(stream(f, join(cons(cmd, NIL), 0, ""), pid, err, o.binary));
 }
 
+static V *stdout_stream;
+
 PRIM(p_close) { /* closing again returns the same status */
   V *s = stream_arg(&a, "close", ANY);
-  if (s->io.f && (s->io.f == stdin || s->io.f == stdout || s->io.f == stderr))
+  if (s == stdout_stream || (s->io.f && (s->io.f == stdin || s->io.f == stdout || s->io.f == stderr)))
     die("close: %s is a standard stream and cannot be closed", s->io.name);
   int err, status = close_stream(s, &err);
   /* A file whose buffered data could not be written is an error. A process
@@ -235,28 +240,36 @@ PRIM(p_flush) {
 }
 PRIM(p_errors) { /* what a process wrote to stderr with :stderr :separate, so far */
   V *s = stream_arg(&a, "errors", ANY);
-  if (!s->io.err) return str("");
+  if (!s->io.err) return mkstr("");
   /* the child shares this file's offset, so read with pread and leave it be */
   int fd = fileno(s->io.err);
   off_t len = lseek(fd, 0, SEEK_END);
-  if (len <= 0) return str("");
+  if (len <= 0) return mkstr("");
   char *buf = GC_MALLOC_ATOMIC((size_t)len + 1);
   ssize_t n = pread(fd, buf, (size_t)len, 0);
   buf[n > 0 ? n : 0] = 0;
-  return str(buf);
+  return mkstr(buf);
 }
 PRIM(p_binary) {
   V *s = arg(&a, "binary?");
   return boolv(s->t == T_STREAM && s->io.binary);
 }
 
+void io_set_stdout(FILE *f) {
+  if (stdout_stream) stdout_stream->io.f = f ? f : stdout;
+}
+
 void init_prim_io(void) {
+  K_read = intern(":read"); K_write = intern(":write"); K_binary = intern(":binary");
+  K_text = intern(":text"); K_stderr = intern(":stderr"); K_merge = intern(":merge");
+  K_separate = intern(":separate"); K_inherit = intern(":inherit");
   defprim("%io-open", p_open); defprim("%io-spawn", p_spawn); defprim("%io-close", p_close);
   defprim("%io-read-line", p_read_line); defprim("%io-read-all", p_read_all);
   defprim("%io-read", p_read); defprim("%io-write", p_write);
   defprim("%io-write-bytes", p_write_bytes); defprim("%io-flush", p_flush);
   defprim("%io-errors", p_errors); defprim("%io-binary?", p_binary);
   intern("%io-stdin")->sym.gval = stream(stdin, "stdin", 0, NULL, 0);
-  intern("%io-stdout")->sym.gval = stream(stdout, "stdout", 0, NULL, 0);
+  stdout_stream = stream(current_out(), "stdout", 0, NULL, 0);
+  intern("%io-stdout")->sym.gval = stdout_stream;
   intern("%io-stderr")->sym.gval = stream(stderr, "stderr", 0, NULL, 0);
 }

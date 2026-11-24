@@ -8,6 +8,8 @@
 | [Library reference](libraries.md) | `seq`, `set`, `math`, `string`, `io`, `regex`, `random`, `time` and `test` |
 | [Implementation notes](implementation.md) | the core library, value representation, evaluation and errors, the source files, and the tests |
 | [Examples](../examples/README.md) | example programs |
+| [GNU Info manual](tau-lisp.texi) | installed user manual source (`info tau-lisp`) |
+| [tau(1)](tau.1) | installed command-line manual source (`man tau`) |
 
 New to tau-lisp? Read the tour in the [README](../README.md), then the
 [language reference](language.md) up to [Special forms](language.md#special-forms),

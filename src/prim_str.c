@@ -1,7 +1,7 @@
 /* format, and the string primitives behind the string module (lib/string.tl).
  * Strings are byte strings: lower and upper change ASCII letters only, and
  * indices count bytes. */
-#include "tau.h"
+#include "tau_internal.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -26,7 +26,7 @@ PRIM(p_split) {
   size_t k = strlen(sep);
   if (!k) die("split: empty separator");
   for (const char *e; (e = strstr(s, sep)); s = e + k) t = push(t, strn(s, (size_t)(e - s)));
-  push(t, str(s));
+  push(t, mkstr(s));
   return head;
 }
 
@@ -66,7 +66,7 @@ PRIM(p_replace) { /* (%str-replace s old new): every occurrence of old */
 
 PRIM(p_join) { /* (%str-join sep xs): the xs, printed as by str, with sep between */
   const char *sep = sarg(&a, "join");
-  return str(join(seq(arg(&a, "join")), 0, sep));
+  return mkstr(join(seq(arg(&a, "join")), 0, sep));
 }
 
 PRIM(p_find) { /* (%str-find s sub [start]): the index of sub at or after start, or nil */
@@ -97,12 +97,8 @@ PRIM(p_chars) { /* each byte of s as a one-character string */
   return head;
 }
 PRIM(p_to_number) { /* an int or float, or nil if s is not a number */
-  const char *s = sarg(&a, "to-number");
-  char *end;
-  long i = strtol(s, &end, 10);
-  if (*s && !*end) return num(i);
-  double d = strtod(s, &end);
-  return *s && !*end ? flt(d) : NIL;
+  V *v = parse_number(sarg(&a, "to-number"));
+  return v ? v : NIL;
 }
 
 /* (format [stream] control arg ...) with directives ~a (as by str), ~s

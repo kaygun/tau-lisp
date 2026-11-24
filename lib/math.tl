@@ -93,12 +93,21 @@
                  ((= r (dec s)) t)
                  (else (recur (inc r) (mod-mul x x n))))))))
 
+(def %prime-bases [2 3 5 7 11 13 17 19 23 29 31 37])
+(def %prime-base-set #{2 3 5 7 11 13 17 19 23 29 31 37})
+
+(defun %any-base? (pred)
+  (let ((n (count %prime-bases)))
+    (loop ((i 0))
+      (cond ((= i n) nil)
+            ((pred (get %prime-bases i)) t)
+            (else (recur (inc i)))))))
+
 (defun prime? (n)
-  (let ((bases [2 3 5 7 11 13 17 19 23 29 31 37]))
-    (cond ((< n 2) nil)
-          ((contains? (into #{} bases) n) t)
-          ((foldl (lambda (found p) (or found (= (mod n p) 0))) nil bases) nil)
-          (else
-           (let (([s d] (loop ((s 0) (d (dec n)))
-                          (if (even? d) (recur (inc s) (quot d 2)) [s d]))))
-             (not (foldl (lambda (found a) (or found (%witness? a n s d))) nil bases)))))))
+  (cond ((< n 2) nil)
+        ((contains? %prime-base-set n) t)
+        ((%any-base? (lambda (p) (= (mod n p) 0))) nil)
+        (else
+         (let (([s d] (loop ((s 0) (d (dec n)))
+                        (if (even? d) (recur (inc s) (quot d 2)) [s d]))))
+           (not (%any-base? (lambda (a) (%witness? a n s d))))))))

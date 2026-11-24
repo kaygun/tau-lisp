@@ -1,0 +1,92 @@
+.TH TAU 1 "November 2026" "tau-lisp" "User Commands"
+.SH NAME
+tau \- small Lisp-1 interpreter and read-eval-print loop
+.SH SYNOPSIS
+.B tau
+.RI [ file.tl
+.RI [ argument ... ]]
+.SH DESCRIPTION
+.B tau
+starts an interactive read-eval-print loop when invoked without arguments.
+When standard input is not a terminal, it reads and evaluates forms without
+printing their values. At an interactive terminal, it prints each result at
+the prompt. Evaluation errors are reported and the REPL continues.
+.PP
+When a file is given, it is loaded and evaluated as a script. Remaining
+arguments are exposed as the Lisp global
+.BR args ,
+a vector of strings. A script stops at its first uncaught error.
+.SH LANGUAGE
+tau-lisp is a Lisp-1 with arbitrary precision integers, floating point
+numbers, strings, symbols, keywords, lists, vectors, sets and hash maps.
+.B nil
+is the only false value. Collections are persistent and are not modified by
+collection operations. Common forms include
+.BR def ,
+.BR defun ,
+.BR lambda ,
+.BR let ,
+.BR match ,
+.BR loop ,
+and
+.BR recur .
+Modules are loaded with
+.BR import .
+.SH MODULE SEARCH
+Built-in standard modules are always available. For file modules, tau-lisp
+searches the script's directory and then the colon-separated directories in
+.BR TAU_PATH .
+.SH EMBEDDING
+The C/C++ API is declared in
+.BR tau.h .
+Link host programs with
+.BR "-ltau -lgc -lgmp -lm" .
+The installed pkg-config module is named
+.BR tau .
+Values retained only in memory allocated by ordinary
+.BR malloc (3)
+must be held with
+.BR tau_pin_val ;
+see the public header for API and lifetime details.
+.SH FILES
+.TP
+.I $PREFIX/bin/tau
+Interpreter executable.
+.TP
+.I $PREFIX/lib/libtau.a
+Static embedding library.
+.TP
+.I $PREFIX/lib/libtau.so
+Shared embedding library.
+.TP
+.I $PREFIX/include/tau.h
+Public C/C++ API header.
+.TP
+.I $PREFIX/lib/pkgconfig/tau.pc
+pkg-config metadata.
+.SH ENVIRONMENT
+.TP
+.B TAU_PATH
+Colon-separated directories searched for file modules.
+.SH EXAMPLES
+Start the REPL:
+.RS
+.B tau
+.RE
+Run a script with two arguments:
+.RS
+.B tau program.tl first second
+.RE
+Print a value from piped input:
+.RS
+.B printf '(+ 1 2)\\n' | tau
+.RE
+.SH SEE ALSO
+.BR info (1),
+.BR pkg-config (1)
+.PP
+The source distribution includes detailed language, core function, module,
+and standard library references under
+.IR docs/ .
+.SH AUTHORS
+tau-lisp contributors.

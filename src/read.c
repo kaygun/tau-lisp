@@ -1,11 +1,8 @@
 /* Reader: lists, dotted pairs, [vectors], #{sets}, {maps}, quote family,
  * strings, ints, floats, nil/t, symbols and :keywords. ';' comments. */
-#include "tau.h"
-
-#include <errno.h>
+#include "tau_internal.h"
 
 #include <ctype.h>
-#include <stdlib.h>
 #include <string.h>
 
 V *eof_marker;
@@ -53,13 +50,14 @@ static V *readstr(Rd *r) {
     if (ch == '\n') r->line++;
     if (ch == '\\') {
       ch = getc(r->f);
+      if (ch == EOF) die("unterminated string");
       ch = ch == 'n' ? '\n' : ch == 't' ? '\t' : ch;
     }
     if (n + 2 > cap) { char *nb = GC_MALLOC_ATOMIC(cap *= 2); memcpy(nb, b, n); b = nb; }
     b[n++] = (char)ch;
   }
   b[n] = 0;
-  return str(b);
+  return mkstr(b);
 }
 
 /* A token is numeric when it starts with a digit, or a sign/dot then digit. */
@@ -71,17 +69,8 @@ static int numeric(const char *s) {
 
 static V *atom(const char *buf) {
   if (numeric(buf)) {
-    char *end;
-    errno = 0;
-    long i = strtol(buf, &end, 10);
-    if (*end == 0 && errno != ERANGE) return num(i);
-    if (*end == 0) { /* an integer literal too large for a long */
-      mpz_t z;
-      mpz_init_set_str(z, buf + (*buf == '+'), 10);
-      return big(z);
-    }
-    double d = strtod(buf, &end);
-    if (*end == 0) return flt(d);
+    V *v = parse_number(buf);
+    if (v) return v;
     die("malformed number: %s", buf);
   }
   if (!strcmp(buf, "nil")) return NIL;
@@ -97,16 +86,28 @@ static int constant(V *x) {
 }
 static V *literal(V *c) {
   V **e = entries(c);
-  int n = c->t == T_MAP ? 2 * c->vec.n : c->vec.n;
+  size_t n = entry_slots(c);
   c->lit = 1;
-  for (int i = 0; i < n && c->lit; i++) c->lit = constant(e[i]);
+  for (size_t i = 0; i < n && c->lit; i++) c->lit = constant(e[i]);
   return c;
 }
 
-V *read1(Rd *r) {
-  int c = skipws(r);
-  if (c == EOF) return eof_marker;
-  getc(r->f);
+static V *map_from_flat(V *kvs) {
+  V *m = coll(T_MAP, 0);
+  for (; iscons(kvs); kvs = cdr(cdr(kvs))) {
+    if (!iscons(cdr(kvs))) die("a map needs an even number of keys and values");
+    m = map_put(m, car(kvs), car(cdr(kvs)));
+  }
+  return m;
+}
+
+static V *read_required(Rd *r) {
+  V *x = read1(r);
+  if (x == eof_marker) die("unexpected end of input");
+  return x;
+}
+
+static V *read1_inner(Rd *r, int c) {
   switch (c) {
   case '(': return readseq(r, ')', 1);
   case '[': return literal(from_list(T_VEC, readseq(r, ']', 0)));
@@ -115,11 +116,11 @@ V *read1(Rd *r) {
     if (getc(r->f) == '{') return literal(from_list(T_SET, readseq(r, '}', 0)));
     die("unknown dispatch after '#' on line %d", r->line);
   case ')': case ']': case '}': die("unexpected '%c' on line %d", c, r->line);
-  case '\'': return list2(S_quote, read1(r));
-  case '`': return list2(S_qq, read1(r));
+  case '\'': return list2(S_quote, read_required(r));
+  case '`': return list2(S_qq, read_required(r));
   case ',':
-    if (peekc(r) == '@') { getc(r->f); return list2(S_unqs, read1(r)); }
-    return list2(S_unq, read1(r));
+    if (peekc(r) == '@') { getc(r->f); return list2(S_unqs, read_required(r)); }
+    return list2(S_unq, read_required(r));
   case '"': return readstr(r);
   }
   char buf[256];
@@ -131,4 +132,38 @@ V *read1(Rd *r) {
   }
   buf[n] = 0;
   return atom(buf);
+}
+
+V *read1(Rd *r) {
+  int c = skipws(r);
+  if (c == EOF) return eof_marker;
+  if (r->depth >= TAU_MAX_READ_DEPTH) die("maximum nesting depth exceeded on line %d", r->line);
+  getc(r->f);
+  r->depth++;
+  V *res = read1_inner(r, c);
+  r->depth--;
+  return res;
+}
+
+/* fmemopen(..., 0, "r") is non-portable (returns NULL on some platforms), so
+ * callers handle empty strings before calling open_source(). */
+FILE *open_source(const char *src) {
+  size_t len = strlen(src);
+  if (len == 0) return NULL;
+  return fmemopen((void *)src, len, "r");
+}
+
+static V *read_forms(FILE *f) {
+  Rd r = {f, 1, 0};
+  V *forms = NIL, **t = &forms;
+  for (V *x; (x = read1(&r)) != eof_marker;) t = push(t, x);
+  return forms;
+}
+
+/* Every form in f, or 0 with errval set on a syntax error; f is closed. */
+static V *read_forms_c(void *f) { return read_forms(f); }
+int read_all_forms(FILE *f, V **forms) {
+  int ok = protect(read_forms_c, f, forms);
+  fclose(f);
+  return ok;
 }

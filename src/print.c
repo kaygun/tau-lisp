@@ -1,14 +1,14 @@
 /* Printer. readable=1 quotes strings so output can be read back. */
-#include "tau.h"
+#include "tau_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 static void printseq(V *c, FILE *f, const char *open, const char *close, int rd) {
   fputs(open, f);
-  int n = c->t == T_MAP ? 2 * c->vec.n : c->vec.n;
+  size_t n = entry_slots(c);
   V **e = entries(c);
-  for (int i = 0; i < n; i++) { if (i) fputc(' ', f); print(e[i], f, rd); }
+  for (size_t i = 0; i < n; i++) { if (i) fputc(' ', f); print(e[i], f, rd); }
   fputs(close, f);
 }
 
@@ -66,6 +66,10 @@ void print(V *x, FILE *f, int rd) {
   case T_RECUR: fputs("#<recur>", f); break;
   case T_STREAM:
     fprintf(f, "#<%s %s%s>", x->io.binary ? "binary-stream" : "stream", x->io.name, x->io.f ? "" : " closed");
+    break;
+  case T_USERDATA:
+    if (x->ud.tag) fprintf(f, "#<userdata %s>", x->ud.tag);
+    else fputs("#<userdata>", f);
     break;
   }
 }
