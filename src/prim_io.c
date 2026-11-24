@@ -159,7 +159,7 @@ PRIM(p_spawn) {
   close(theirs);
   FILE *f = fdopen(mine, writing ? "w" : "r");
   if (!f) spawn_failed(err, mine, -1, pid);
-  return owned(stream(f, join(cons(cmd, NIL), 0, ""), pid, err, o.binary));
+  return owned(stream(f, text(cmd, 0), pid, err, o.binary));
 }
 
 static V *stdout_stream;

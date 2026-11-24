@@ -10,7 +10,6 @@
 #include <unistd.h>
 
 PRIM(p_random) {
-  (void)a;
   return flt((double)random() / 2147483648.0);
 }
 static long random_below(long n, const char *who) {
@@ -42,8 +41,8 @@ static double seconds(clockid_t id, const char *who) {
   if (clock_gettime(id, &ts) != 0) die("%s: clock_gettime failed", who);
   return (double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0;
 }
-PRIM(p_time_now) { (void)a; return flt(seconds(CLOCK_REALTIME, "now")); }
-PRIM(p_time_monotonic) { (void)a; return flt(seconds(CLOCK_MONOTONIC, "monotonic")); }
+PRIM(p_time_now) { return flt(seconds(CLOCK_REALTIME, "now")); }
+PRIM(p_time_monotonic) { return flt(seconds(CLOCK_MONOTONIC, "monotonic")); }
 PRIM(p_time_sleep) {
   V *x = arg(&a, "sleep");
   if (!isnum(x)) die("sleep: expected a number, got %s", tname(x));
@@ -106,16 +105,6 @@ PRIM(p_regex_replace) { /* (replace pattern s new): every match, replaced by the
   for (;;) {
     regmatch_t m;
     int flags = offset ? REG_NOTBOL : 0;
-#ifdef REG_STARTEND
-    /* Supply the remaining length so regexec need not scan the suffix for NUL. */
-    size_t remaining = slen - offset;
-    regoff_t end_offset = (regoff_t)remaining;
-    if (end_offset >= 0 && (size_t)end_offset == remaining) {
-      m.rm_so = 0;
-      m.rm_eo = end_offset;
-      flags |= REG_STARTEND;
-    }
-#endif
     if (regexec(&re, s + offset, 1, &m, flags) != 0) break;
     size_t start = offset + (size_t)m.rm_so, end = offset + (size_t)m.rm_eo;
     fwrite(s + offset, 1, start - offset, out);

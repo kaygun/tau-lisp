@@ -12,14 +12,19 @@ void module_set_dir(const char *dir, int copy) {
   module_dir = copy ? GC_STRDUP(dir) : dir;
 }
 
+/* every form in f, which is closed; a syntax error is raised */
+static V *forms_of(FILE *f) {
+  V *forms;
+  if (!read_all_forms(f, &forms)) raise_value(errval);
+  return forms;
+}
+
 /* ---------- primitives for modules (import itself is in lib/core.tl) ---------- */
 PRIM(p_read_file) { /* (read-file "path") : every form in the file, as a list */
   const char *path = sarg(&a, "read-file");
   FILE *f = fopen(path, "r");
   if (!f) die("read-file: cannot open %s", path);
-  V *forms;
-  if (!read_all_forms(f, &forms)) raise_value(errval);
-  return forms;
+  return forms_of(f);
 }
 
 /* lib/NAME.tl files other than core.tl, compiled in by the Makefile as {name, source} */
@@ -30,13 +35,8 @@ PRIM(p_builtin_module) { /* (%builtin-module "io") : the module's forms, or nil 
   const char *m = sarg(&a, "%builtin-module");
   for (int i = 0; builtin_modules[i].name; i++) {
     if (strcmp(builtin_modules[i].name, m)) continue;
-    const char *src = builtin_modules[i].src;
-    if (!*src) return NIL;
-    FILE *input = open_source(src);
-    if (!input) return NIL;
-    V *forms;
-    if (!read_all_forms(input, &forms)) raise_value(errval);
-    return forms;
+    FILE *input = open_source(builtin_modules[i].src); /* NULL for an empty source */
+    return input ? forms_of(input) : NIL;
   }
   return NIL;
 }

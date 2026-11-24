@@ -153,7 +153,7 @@ FILE *open_source(const char *src) {
   return fmemopen((void *)src, len, "r");
 }
 
-static V *read_forms(FILE *f) {
+static V *read_forms(void *f) {
   Rd r = {f, 1, 0};
   V *forms = NIL, **t = &forms;
   for (V *x; (x = read1(&r)) != eof_marker;) t = push(t, x);
@@ -161,9 +161,8 @@ static V *read_forms(FILE *f) {
 }
 
 /* Every form in f, or 0 with errval set on a syntax error; f is closed. */
-static V *read_forms_c(void *f) { return read_forms(f); }
 int read_all_forms(FILE *f, V **forms) {
-  int ok = protect(read_forms_c, f, forms);
+  int ok = protect(read_forms, f, forms);
   fclose(f);
   return ok;
 }

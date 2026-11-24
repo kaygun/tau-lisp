@@ -4,6 +4,8 @@
 ; Integers have no size limit. mod-mul, mod-exp and isqrt are C primitives
 ; with fast paths for 64-bit arguments and GMP for larger ones.
 
+(import (any? :from seq))
+
 ; ---------- predicates ----------
 (defun zero? (n) (== n 0))
 (defun pos? (n) (> n 0))
@@ -94,20 +96,13 @@
                  (else (recur (inc r) (mod-mul x x n))))))))
 
 (def %prime-bases [2 3 5 7 11 13 17 19 23 29 31 37])
-(def %prime-base-set #{2 3 5 7 11 13 17 19 23 29 31 37})
-
-(defun %any-base? (pred)
-  (let ((n (count %prime-bases)))
-    (loop ((i 0))
-      (cond ((= i n) nil)
-            ((pred (get %prime-bases i)) t)
-            (else (recur (inc i)))))))
+(def %prime-base-set (into #{} %prime-bases))
 
 (defun prime? (n)
   (cond ((< n 2) nil)
         ((contains? %prime-base-set n) t)
-        ((%any-base? (lambda (p) (= (mod n p) 0))) nil)
+        ((any? (lambda (p) (= (mod n p) 0)) %prime-bases) nil)
         (else
          (let (([s d] (loop ((s 0) (d (dec n)))
                         (if (even? d) (recur (inc s) (quot d 2)) [s d]))))
-           (not (%any-base? (lambda (a) (%witness? a n s d))))))))
+           (not (any? (lambda (a) (%witness? a n s d)) %prime-bases))))))

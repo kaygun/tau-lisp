@@ -188,6 +188,7 @@ static inline size_t entry_slots(const V *c) {
 
 /* print.c */
 void print(V *x, FILE *f, int readable);
+char *text(V *x, int readable);                    /* printed text of one value */
 char *vstr(V *x);                                  /* readable text of one value */
 char *join(V *list, int readable, const char *sep); /* printed elements of a list */
 

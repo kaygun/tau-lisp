@@ -373,7 +373,7 @@ const char *tau_string_value(const tau_val *v) {
 }
 const char *tau_to_text(tau_val *v, bool readable) {
   if (!v || !require_init(__func__)) return NULL;
-  return readable ? vstr(v) : join(cons(v, NIL), 0, "");
+  return text(v, readable);
 }
 
 /* ---------- lists ---------- */

@@ -86,4 +86,5 @@ char *join(V *list, int readable, const char *sep) {
   fclose(f);
   return (char *)take_str(buf)->str;
 }
-char *vstr(V *x) { return join(cons(x, NIL), 1, ""); }
+char *text(V *x, int readable) { return join(cons(x, NIL), readable, ""); }
+char *vstr(V *x) { return text(x, 1); }
