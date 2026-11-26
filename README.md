@@ -108,17 +108,12 @@ An error can be any value. `try` catches it, with optional `catch` and
 
 ## Documentation
 
-| Document | Read it for |
-|---|---|
-| [Language reference](docs/language.md) | syntax, definitions, holes and `->`, special forms, patterns, scope, tail calls, errors, and pitfalls |
-| [Core functions](docs/core.md) | everything available without an import |
-| [Modules](docs/modules.md) | importing modules, and writing your own |
-| [Library reference](docs/libraries.md) | the modules that ship with tau-lisp |
-| [Implementation notes](docs/implementation.md) | how the interpreter works, the source files, and the tests |
-| [Examples](examples/README.md) | programs from a language tour to graph algorithms, number theory and a theorem prover |
-
-The [documentation index](docs/README.md) also says where to look up a name;
-installed manuals are available through `info tau-lisp` and `man tau`.
+The full language, core library, module system, standard library, and
+implementation reference is in the Texinfo manual
+([`docs/tau-lisp.texi`](docs/tau-lisp.texi)), installed as `info tau-lisp`,
+alongside the [`tau(1)`](docs/tau.1) man page (`man tau`). See also
+[Examples](examples/README.md) for programs from a language tour to graph
+algorithms, number theory and a theorem prover.
 
 ## Repository layout
 
@@ -126,6 +121,6 @@ installed manuals are available through `info tau-lisp` and `man tau`.
 |---|---|
 | `src/` | the interpreter: reader, evaluator, printer, hash tries, primitives |
 | `lib/` | the core library and the built-in modules, compiled into `./tau` |
-| `docs/` | the documentation listed above |
+| `docs/` | the Texinfo manual (`tau-lisp.texi`) and man page (`tau.1`) |
 | `examples/` | example programs |
 | `tests/`, `bench/` | the test suites and the benchmarks |
