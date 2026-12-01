@@ -1,4 +1,4 @@
-/* Persistent hash tries for maps and sets.
+/* Structural equality and hashing, and persistent hash tries for maps and sets.
  *
  * A trie node is a fixed array of 16 slots, indexed by 4 bits of a 64-bit
  * hash per level, so there are at most 16 levels. A slot holds nothing, an
@@ -13,6 +13,48 @@
 
 enum { BITS = 4, WIDTH = 1 << BITS, LAST = 64 / BITS - 1 };
 
+/* ---------- equality (structural; 1 and 1.0 are different values) ---------- */
+static int equal_items(V *a, V *b) { /* two collections of the same type */
+  switch (a->t) {
+  case T_CONS: /* loop on the tail */
+    for (; a != b && iscons(a) && iscons(b); a = cdr(a), b = cdr(b))
+      if (!equal(car(a), car(b))) return 0;
+    return equal(a, b); /* nil, dotted tails, or a shared tail */
+  case T_VEC:
+    if (a->vec.n != b->vec.n) return 0;
+    for (int i = 0; i < a->vec.n; i++)
+      if (!equal(a->vec.e[i], b->vec.e[i])) return 0;
+    return 1;
+  default: { /* sets and maps: same size, and every entry of a found in b */
+    if (a->vec.n != b->vec.n) return 0;
+    V **e = entries(a);
+    int w = a->t == T_MAP ? 2 : 1;
+    for (int i = 0; i < a->vec.n; i++) {
+      V *f = hm_find(b, e[w * i]);
+      if (!f || (w == 2 && !equal(e[2 * i + 1], cdr(f)))) return 0;
+    }
+    return 1;
+  }
+  }
+}
+int equal(V *a, V *b) {
+  if (a == b) return 1;
+  if (a->t != b->t) return 0;
+  switch (a->t) {
+  case T_INT: return a->i == b->i;
+  case T_BIG: return mpz_cmp(a->z, b->z) == 0;
+  case T_FLT: return a->d == b->d;
+  case T_STR: return !strcmp(a->str, b->str);
+  case T_CONS: case T_VEC: case T_SET: case T_MAP: {
+    descend();
+    int r = equal_items(a, b);
+    value_depth--;
+    return r;
+  }
+  default: return 0; /* compared by identity */
+  }
+}
+
 /* ---------- hashing, consistent with equal() ---------- */
 static uint64_t mix(uint64_t x) { /* splitmix64 finalizer */
   x ^= x >> 30; x *= 0xbf58476d1ce4e5b9ULL;
@@ -20,7 +62,8 @@ static uint64_t mix(uint64_t x) { /* splitmix64 finalizer */
   return x ^ (x >> 31);
 }
 
-static uint64_t hash(V *x) {
+static uint64_t hash(V *x);
+static uint64_t hash_in(V *x) {
   switch (x->t) {
   case T_INT: return mix((uint64_t)x->i);
   case T_BIG: {
@@ -59,6 +102,14 @@ static uint64_t hash(V *x) {
   }
   default: return mix((uint64_t)(uintptr_t)x + (uint64_t)x->t); /* identity */
   }
+}
+
+static uint64_t hash(V *x) {
+  if (!iscoll(x)) return hash_in(x);
+  descend();
+  uint64_t r = hash_in(x);
+  value_depth--;
+  return r;
 }
 
 /* ---------- nodes ---------- */

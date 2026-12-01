@@ -119,24 +119,6 @@ PRIM(p_mod) {
 }
 
 /* numeric comparison chains: (< 1 2 3), mixing ints and floats freely */
-int num_cmp(V *x, V *y) {
-  if (x->t == T_INT && y->t == T_INT) return cmp_long(x->i, y->i);
-  if (x->t == T_BIG || y->t == T_BIG) {
-    if (isint(x) && isint(y)) {
-      if (x->t != T_BIG) return mpz_sgn(y->z) > 0 ? -1 : 1; /* a T_BIG is beyond any long */
-      if (y->t != T_BIG) return mpz_sgn(x->z) > 0 ? 1 : -1;
-      return cmp_long(mpz_cmp(x->z, y->z), 0);
-    }
-    V *b = x->t == T_BIG ? x : y, *f = x->t == T_BIG ? y : x;
-    if (isnan(f->d)) return 2;
-    int c = cmp_long(mpz_cmp_d(b->z, f->d), 0);
-    return b == x ? c : -c;
-  }
-  long double p = x->t == T_INT ? (long double)x->i : (long double)x->d;
-  long double q = y->t == T_INT ? (long double)y->i : (long double)y->d;
-  if (isnan(p) || isnan(q)) return 2; /* unordered: every relational chain fails */
-  return (p > q) - (p < q);
-}
 static V *chain(V *a, const char *who, int lo, int hi) { /* each cmp must be in [lo, hi] */
   V *x = narg(&a, who);
   while (iscons(a)) {
@@ -185,6 +167,7 @@ MATH1(p_sin, sin)
 MATH1(p_cos, cos)
 MATH1(p_tan, tan)
 MATH1(p_atan, atan)
+static const unsigned long MAX_POW_BITS = 1UL << 32; /* 512 MB */
 PRIM(p_pow) {
   V *x = narg(&a, "pow"), *y = narg(&a, "pow");
   if (!isint(x) || !isint(y) || mpz_sgn_v(y) < 0) return flt(pow(num_dbl(x), num_dbl(y)));
@@ -203,9 +186,13 @@ PRIM(p_pow) {
     }
     if (!e) return num(r);
   }
-  mpz_t z, base;
+  mpz_t z, tmp;
+  mpz_srcptr base = integer_operand(x, tmp);
+  /* GMP aborts the process when a result is too large, so check first. */
+  if ((unsigned long)y->i > MAX_POW_BITS / mpz_sizeinbase(base, 2))
+    die("pow: exponent %s is too large", vstr(y));
   mpz_init(z);
-  mpz_pow_ui(z, integer_operand(x, base), (unsigned long)y->i);
+  mpz_pow_ui(z, base, (unsigned long)y->i);
   return take_big(z);
 }
 

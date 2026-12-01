@@ -6,10 +6,10 @@
  *   - literals: '(list) `(quasi) [vector] #{set} {hash map}, ints and floats
  *
  * Module map:
- *   value.c      objects, symbols, equality, persistent vectors
+ *   value.c      objects, numbers, symbols, primitive registration
  *   error.c      raised values and protected calls
  *   collection.c vectors and generic collection operations
- *   hamt.c       hash tries for maps and sets
+ *   hamt.c       equality, hashing, and hash tries for maps and sets
  *   print.c      printer
  *   read.c       reader
  *   env.c        lexical bindings and pattern matching
@@ -86,6 +86,9 @@ extern V Nil, True;
 #define car(x) ((x)->c.a)
 #define cdr(x) ((x)->c.d)
 static inline int iscons(V *x) { return x->t == T_CONS; }
+static inline int iscoll(V *x) {
+  return x->t == T_CONS || x->t == T_VEC || x->t == T_SET || x->t == T_MAP;
+}
 static inline int iskw(V *x) { return x->t == T_SYM && x->sym.name[0] == ':'; }
 static inline int isint(V *x) { return x->t == T_INT || x->t == T_BIG; }
 static inline int isnum(V *x) { return isint(x) || x->t == T_FLT; }
@@ -106,10 +109,17 @@ static inline FILE *current_out(void) { return tau_out ? tau_out : stdout; }
 /* error.c */
 extern V *errval;                      /* the error being raised */
 extern int eval_depth;                 /* current C recursion depth in eval */
-enum { TAU_MAX_EVAL_DEPTH = 2000, TAU_MAX_READ_DEPTH = 1024 };
+extern int value_depth;                /* current C recursion depth inside a nested value */
+enum { TAU_MAX_EVAL_DEPTH = 2000, TAU_MAX_READ_DEPTH = 1024, TAU_MAX_VALUE_DEPTH = 10000 };
 _Noreturn void raise_value(V *v);
 _Noreturn void vdie(const char *fmt, va_list ap);
 _Noreturn void die(const char *fmt, ...); /* raise a formatted message string */
+/* Every recursive walk of a value calls descend() at each collection, and
+ * decrements value_depth when done with it; protect restores it after an error. */
+static inline void descend(void) {
+  if (value_depth >= TAU_MAX_VALUE_DEPTH) die("maximum value nesting depth exceeded");
+  value_depth++;
+}
 /* Call fn(ctx), catching an error: 1 with the result in *r, or 0 with the
  * error in errval. */
 int protect(V *(*fn)(void *), void *ctx, V **r);
@@ -128,7 +138,7 @@ V *num(long i);
 V *flt(double d);
 V *take_big(mpz_ptr z);           /* consume a temporary GMP integer, canonicalizing to T_INT */
 double num_dbl(V *x);             /* a number as a double */
-int num_cmp(V *x, V *y);          /* -1, 0, 1 by value; 2 if either is NaN (prim_num.c) */
+int num_cmp(V *x, V *y);          /* -1, 0, 1 by value; 2 if either is NaN */
 V *parse_number(const char *s);   /* int, big int, or float from decimal text; NULL if invalid */
 V *mkstr(const char *s);
 V *take_str(char *buf);          /* a string copied from malloc'd buf, which is freed */
@@ -136,7 +146,6 @@ V *strn(const char *s, size_t n); /* a new string of the first n bytes of s */
 V *intern(const char *name);
 V *global_names(void);            /* every symbol with a global definition */
 void init_symbols(void);
-int equal(V *a, V *b);
 const char *tname(V *x);
 V *type_kw(V *x);                 /* :int, :list, ... (what (type x) returns) */
 const char *name_of(V *sym);      /* a function name symbol, or "anonymous" */
@@ -187,7 +196,8 @@ static inline V *coll_next(CollIter *it) {
   return vec2(entry[0], entry[1]);
 }
 
-/* hamt.c: maps and sets (a set stores each element as its own value) */
+/* hamt.c: equality, and maps and sets (a set stores each element as its own value) */
+int equal(V *a, V *b);
 V *hm_find(V *c, V *k); /* entry (key . value), or NULL */
 V *set_add(V *s, V *x);
 V *map_put(V *m, V *k, V *val);
@@ -199,6 +209,9 @@ static inline size_t entry_slots(const V *c) {
 
 /* print.c */
 void print(V *x, FILE *f, int readable);
+FILE *open_buffer(char **buf, size_t *len); /* a memory stream, or an error */
+/* The text write(f, ctx) produces; the stream is released if it raises. */
+V *render(void (*write)(FILE *f, void *ctx), void *ctx);
 const char *text(V *x, int readable);                    /* printed text of one value */
 const char *vstr(V *x);                                  /* readable text of one value */
 V *join(V *values, int readable, const char *sep); /* printed elements of a collection */

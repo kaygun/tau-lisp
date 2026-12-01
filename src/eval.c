@@ -9,6 +9,12 @@
 #include "tau_internal.h"
 
 static V *eval(V *x, Env *env);
+static inline V *no_recur(V *r) { /* a value that must not be a pending recur */
+  if (r->t == T_RECUR) die("recur used outside tail position");
+  return r;
+}
+/* Evaluate x outside tail position. Inlined: a frame per nested eval is costly. */
+static inline __attribute__((always_inline)) V *eval_value(V *x, Env *env) { return no_recur(eval(x, env)); }
 
 static _Noreturn void match_fail(const char *what, V *pat, V *val) {
   die("%s %s does not match %s", what, vstr(pat), vstr(val));
@@ -38,13 +44,13 @@ static V *qqlist(V *x, Env *env) { /* returns a list, honoring ,@ */
   for (; iscons(x); x = cdr(x)) {
     if (car(x) == S_unq) {
       if (!iscons(cdr(x))) die("unquote: expected 1 argument");
-      *tail = eval(car(cdr(x)), env);
+      *tail = eval_value(car(cdr(x)), env);
       return head;
     } /* `(a . ,b) */
     V *e = car(x);
     if (iscons(e) && car(e) == S_unqs) {
       if (!iscons(cdr(e))) die("unquote-splicing: expected 1 argument");
-      for (V *s = seq(eval(car(cdr(e)), env)); iscons(s); s = cdr(s)) tail = push(tail, car(s));
+      for (V *s = seq(eval_value(car(cdr(e)), env)); iscons(s); s = cdr(s)) tail = push(tail, car(s));
     } else
       tail = push(tail, qq(e, env));
   }
@@ -61,15 +67,9 @@ static V *qq(V *x, Env *env) {
 }
 
 /* ---------- helpers ---------- */
-static V *no_recur(V *r) { /* a value that must not be a pending recur */
-  if (r->t == T_RECUR) die("recur used outside tail position");
-  return r;
-}
 static V *evlis(V *l, Env *env) {
   V *head = NIL, **tail = &head;
-  for (; iscons(l); l = cdr(l)) {
-    tail = push(tail, no_recur(eval(car(l), env)));
-  }
+  for (; iscons(l); l = cdr(l)) tail = push(tail, eval_value(car(l), env));
   return head;
 }
 
@@ -102,7 +102,7 @@ static Env *let_bindings(V *bs, Env *env) {
   for (; iscons(bs); bs = cdr(bs)) {
     V *b = car(bs);
     if (!iscons(b) || !iscons(cdr(b))) die("binding must be (pattern expr)");
-    V *val = eval(car(cdr(b)), env);
+    V *val = eval_value(car(cdr(b)), env);
     if (!match_pattern(car(b), val, &env)) match_fail("let pattern", car(b), val);
   }
   return env;
@@ -134,7 +134,7 @@ static Env *enter_eval(V *f, V *a, Env *env) {
     int arity = f->arity, n = 0;
     V *argv[8], *p = a;
     for (; iscons(p) && n < arity; p = cdr(p)) {
-      argv[n++] = no_recur(eval(car(p), env));
+      argv[n++] = eval_value(car(p), env);
     }
     if (n == arity && p == NIL) return enter_argv(f, argv, n);
     V *args = NIL, **t = &args;
@@ -147,7 +147,7 @@ static Env *enter_eval(V *f, V *a, Env *env) {
 
 static V *body_tail(V *body, Env *env) {
   if (!iscons(body)) return NULL;
-  for (; iscons(cdr(body)); body = cdr(body)) eval(car(body), env);
+  for (; iscons(cdr(body)); body = cdr(body)) eval_value(car(body), env);
   return car(body);
 }
 static V *eval_body(V *body, Env *env) {
@@ -175,7 +175,7 @@ static V *hole_fn(V *f, V *a, Env *env) {
   V *params = NIL, **pt = &params, *call = cons(list2(S_quote, f), NIL), **ct = &cdr(call);
   int n = 0;
   for (; iscons(a); a = cdr(a)) {
-    if (car(a) != S_under) { ct = push(ct, list2(S_quote, eval(car(a), env))); continue; }
+    if (car(a) != S_under) { ct = push(ct, list2(S_quote, eval_value(car(a), env))); continue; }
     V *p = hole_param(++n);
     pt = push(pt, p);
     ct = push(ct, p);
@@ -229,7 +229,7 @@ static V *try_guarded(void *ctx) {
 }
 static V *try_cleanup(void *ctx) {
   Try *t = ctx;
-  return eval_body(t->cleanup, t->env);
+  return no_recur(eval_body(t->cleanup, t->env));
 }
 
 /* ---------- eval ---------- */
@@ -241,7 +241,7 @@ tail:
   switch (x->t) {
   case T_SYM: return iskw(x) ? x : env_lookup(x, env);
   /* a constant literal is immutable, so it is shared */
-  case T_VEC: case T_SET: case T_MAP: return x->lit ? x : rebuild(x, eval, env);
+  case T_VEC: case T_SET: case T_MAP: return x->lit ? x : rebuild(x, eval_value, env);
   case T_CONS: break;
   default: return x;
   }
@@ -253,7 +253,7 @@ tail:
     return op->sym.form == F_QUOTE ? car(a) : qq(car(a), env);
   case F_IF:
     if (!iscons(a) || !iscons(cdr(a))) die("if: expected condition and then-branch");
-    x = eval(car(a), env) != NIL ? car(cdr(a)) : iscons(cdr(cdr(a))) ? car(cdr(cdr(a))) : NIL;
+    x = eval_value(car(a), env) != NIL ? car(cdr(a)) : iscons(cdr(cdr(a))) ? car(cdr(cdr(a))) : NIL;
     goto tail;
   case F_DO: TAIL_BODY(a);
   case F_LET:
@@ -274,7 +274,7 @@ tail:
     V *t = car(a);
     if (t->t != T_SYM || iskw(t)) die("def: name must be a symbol");
     if (t->sym.form) die("def: %s is a special form and cannot be redefined", t->sym.name);
-    t->sym.gval = eval(car(cdr(a)), env);
+    t->sym.gval = eval_value(car(cdr(a)), env);
     return t;
   }
   case F_RECUR: {
@@ -288,7 +288,7 @@ tail:
   }
   case F_MATCH: { /* (match e (pat [:when guard] body...) ...) */
     if (!iscons(a)) die("match: expected expression");
-    V *val = eval(car(a), env);
+    V *val = eval_value(car(a), env);
     for (V *cl = cdr(a); iscons(cl); cl = cdr(cl)) {
       if (!iscons(car(cl))) die("match: clause must be (pattern body...)");
       Env *e2 = env;
@@ -296,7 +296,7 @@ tail:
       if (!match_pattern(car(car(cl)), val, &e2)) continue;
       if (iscons(body) && car(body) == S_when) {
         if (!iscons(cdr(body))) die("match: :when needs a guard expression");
-        if (eval(car(cdr(body)), e2) == NIL) continue;
+        if (eval_value(car(cdr(body)), e2) == NIL) continue;
         body = cdr(cdr(body));
       }
       env = e2;
@@ -319,13 +319,13 @@ tail:
   }
 
   /* application */
-  V *f = eval(op, env);
+  V *f = eval_value(op, env);
   if (f->t == T_MAC) {
     /* Expand with unevaluated args, then evaluate. The expansion replaces the
      * call in the code ("displacing" macros), so each call site expands once. */
     Env *menv = f->fn.env;
     if (!match_pattern(f->fn.params, a, &menv)) die("bad macro call to %s", name_of(f->fn.name));
-    V *y = eval_body(f->fn.body, menv);
+    V *y = no_recur(eval_body(f->fn.body, menv));
     if (!iscons(y)) y = list2(S_do, y);
     car(x) = car(y);
     cdr(x) = cdr(y);
@@ -351,12 +351,23 @@ static V *eval(V *x, Env *env) {
 /* A fresh copy of the code in form, so that evaluating it (which displaces
  * macro calls) can't change a value the program holds, such as quoted data. */
 static V *copy_code(V *x, Env *unused) {
-  if (iscons(x)) return cons(copy_code(car(x), unused), copy_code(cdr(x), unused));
-  if (x->lit) return x;
-  if (x->t == T_VEC || x->t == T_SET || x->t == T_MAP) return rebuild(x, copy_code, unused);
-  return x;
+  if (!iscoll(x) || x->lit) return x;
+  descend();
+  V *copy = NIL, **tail = &copy;
+  if (iscons(x)) {
+    for (; iscons(x); x = cdr(x)) tail = push(tail, copy_code(car(x), unused));
+    *tail = copy_code(x, unused);
+  } else {
+    copy = rebuild(x, copy_code, unused);
+  }
+  value_depth--;
+  return copy;
 }
-V *eval_top(V *form) { return eval(form, NULL); }
+V *eval_top(V *form) {
+  V *r = eval(form, NULL);
+  if (r->t == T_RECUR) die("recur used outside a function or loop");
+  return r;
+}
 V *eval_copy(V *form) { return eval_top(copy_code(form, NULL)); }
 
 static V *run_fn_env(V *f, Env *env) {

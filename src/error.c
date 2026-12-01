@@ -4,7 +4,7 @@
 #include <setjmp.h>
 #include <stdlib.h>
 
-int eval_depth;
+int eval_depth, value_depth;
 
 /* ---------- errors ----------
  * An error is a value: a message string from die (and the error function), or
@@ -34,11 +34,12 @@ _Noreturn void die(const char *fmt, ...) {
 
 int protect(V *(*fn)(void *), void *ctx, V **r) {
   jmp_buf jb, *saved = errjmp;
-  int saved_depth = eval_depth;
+  int saved_depth = eval_depth, saved_value_depth = value_depth;
   errjmp = &jb;
   if (setjmp(jb)) {
     errjmp = saved;
     eval_depth = saved_depth;
+    value_depth = saved_value_depth;
     return 0;
   }
   *r = fn(ctx);

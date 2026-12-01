@@ -117,3 +117,32 @@
             :cleanup))
   (check (= (log-finally (lambda (log) (try (error "a") (catch _ (error "b")) (finally (%box-set! log [:fin])))))
             ["b" [:fin]])))
+
+(deftest recur-outside-tail-position
+  (map (lambda (form)
+         (check (= (eval-error (list (list 'lambda '(n) form) 1))
+                   "recur used outside tail position")))
+       '((let ((x (recur 0))) 2) (do (recur 0) 2) (if (recur 0) 1 2) [(recur 0)]
+         {:a (recur 0)} (match (recur 0) (_ 1)) (match 1 (_ :when (recur 0) 1))
+         `(a ,(recur 0)) `(a ,@(recur 0)) ((recur 0)) (+ _ (recur 0))
+         (try 1 (finally (recur 0)))))
+  (check (= (try ((lambda (n) (if (= n 0) :reentered (eval '(recur 0)))) 1) (catch e e))
+            "recur used outside a function or loop")))
+
+(deftest deep-and-large-values
+  (let ((nest (lambda (n) (foldl (lambda (v _) [v]) nil (range n))))
+        (deep (nest 20000))
+        (limit "maximum value nesting depth exceeded"))
+    (check (= (count (str (nest 9999))) 20001))
+    (check (= (nest 9999) (nest 9999)))
+    (check (= (map message [(lambda () (str deep)) (lambda () (format "~a" deep))
+                            (lambda () (= deep (nest 20000)))
+                            (lambda () (compare deep (nest 20000)))
+                            (lambda () (conj #{} deep)) (lambda () (hash-map deep 1))
+                            (lambda () (eval (foldl (lambda (v _) (list 'quote v)) 1 (range 20000))))]
+                   :type :list)
+              (list limit limit limit limit limit limit limit)))
+    (check (= (str (nest 2)) "[[nil]]")))  ; the depth count recovers after an error
+  (check (= (count (eval (cons 'list (range 100000)))) 100000))
+  (check-error (pow 2 1000000000000000000))
+  (check-error (pow (pow 2 70) 1000000000000)))

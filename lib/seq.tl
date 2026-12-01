@@ -61,7 +61,7 @@
 
 ; ---------- combining ----------
 (defun concat (& cs) (foldr (lambda (c acc) (foldr cons acc c)) nil cs)) ; a list
-(defun mapcat (f & cs) (apply concat (seq (apply map f cs))))
+(defun mapcat (f & cs) (apply concat (apply map f :type :list cs))) ; a set keeps equal chunks
 (defun %flatten-into (c acc)
   (foldr (lambda (x tail)
            (if (or (list? x) (vector? x)) (%flatten-into x tail) (cons x tail)))

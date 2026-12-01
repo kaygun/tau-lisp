@@ -8,8 +8,10 @@
 static void prompt(void) { fputs("τ> ", stdout); fflush(stdout); }
 static void repl_result(tau_val *value, const char *error, void *ctx) {
   int interactive = *(int *)ctx;
+  const char *text = NULL;
+  if (!error && interactive && !(text = tau_to_text(value, true))) error = tau_last_error();
   if (error) fprintf(stderr, "error: %s\n", error);
-  else if (interactive) printf("%s\n", tau_to_text(value, true));
+  else if (text) printf("%s\n", text);
   if (interactive) prompt();
 }
 static void repl(FILE *f, int interactive) {

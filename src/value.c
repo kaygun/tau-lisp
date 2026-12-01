@@ -1,8 +1,9 @@
-/* Values, symbols, primitive registration, and structural equality. */
+/* Values, numbers, symbols, and primitive registration. */
 #include "tau_internal.h"
 
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,6 +49,24 @@ V *take_big(mpz_ptr z) {
 }
 double num_dbl(V *x) {
   return x->t == T_FLT ? x->d : x->t == T_BIG ? mpz_get_d(x->z) : (double)x->i;
+}
+int num_cmp(V *x, V *y) {
+  if (x->t == T_INT && y->t == T_INT) return cmp_long(x->i, y->i);
+  if (x->t == T_BIG || y->t == T_BIG) {
+    if (isint(x) && isint(y)) {
+      if (x->t != T_BIG) return mpz_sgn(y->z) > 0 ? -1 : 1; /* a T_BIG is beyond any long */
+      if (y->t != T_BIG) return mpz_sgn(x->z) > 0 ? 1 : -1;
+      return cmp_long(mpz_cmp(x->z, y->z), 0);
+    }
+    V *b = x->t == T_BIG ? x : y, *f = x->t == T_BIG ? y : x;
+    if (isnan(f->d)) return 2;
+    int c = cmp_long(mpz_cmp_d(b->z, f->d), 0);
+    return b == x ? c : -c;
+  }
+  long double p = x->t == T_INT ? (long double)x->i : (long double)x->d;
+  long double q = y->t == T_INT ? (long double)y->i : (long double)y->d;
+  if (isnan(p) || isnan(q)) return 2; /* unordered: every relational chain fails */
+  return (p > q) - (p < q);
 }
 V *parse_number(const char *s) {
   if (!*s) return NULL;
@@ -133,36 +152,6 @@ V *type_kw(V *x) {
   return kw[x->t];
 }
 const char *name_of(V *sym) { return sym != NIL ? sym->sym.name : "anonymous"; }
-
-/* ---------- equality (structural; 1 and 1.0 are different values) ---------- */
-int equal(V *a, V *b) {
-  for (; a != b && iscons(a) && iscons(b); a = cdr(a), b = cdr(b)) /* lists: loop on the tail */
-    if (!equal(car(a), car(b))) return 0;
-  if (a == b) return 1;
-  if (a->t != b->t) return 0;
-  switch (a->t) {
-  case T_INT: return a->i == b->i;
-  case T_BIG: return mpz_cmp(a->z, b->z) == 0;
-  case T_FLT: return a->d == b->d;
-  case T_STR: return !strcmp(a->str, b->str);
-  case T_VEC:
-    if (a->vec.n != b->vec.n) return 0;
-    for (int i = 0; i < a->vec.n; i++)
-      if (!equal(a->vec.e[i], b->vec.e[i])) return 0;
-    return 1;
-  case T_SET: case T_MAP: { /* same size, and every entry of a found in b */
-    if (a->vec.n != b->vec.n) return 0;
-    V **e = entries(a);
-    int w = a->t == T_MAP ? 2 : 1;
-    for (int i = 0; i < a->vec.n; i++) {
-      V *f = hm_find(b, e[w * i]);
-      if (!f || (w == 2 && !equal(e[2 * i + 1], cdr(f)))) return 0;
-    }
-    return 1;
-  }
-  }
-  return 0;
-}
 
 V *mkprim(const char *name, Prim f, PrimCtx f_ctx, void *ctx) {
   V *p = mk(T_PRIM);

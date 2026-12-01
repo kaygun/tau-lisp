@@ -195,7 +195,8 @@ TAU_API bool tau_to_int(const tau_val *v, long *out);
 TAU_API double tau_to_double(const tau_val *v);
 /* String or symbol text; NULL otherwise. */
 TAU_API const char *tau_string_value(const tau_val *v);
-/* Printed text (readable: strings quoted), on the GC heap; NULL if v is NULL. */
+/* Printed text (readable: strings quoted), on the GC heap; NULL if v is
+ * NULL or nested too deeply to print (see tau_last_error()). */
 TAU_API const char *tau_to_text(tau_val *v, bool readable);
 
 /* ---------- lists ---------- */

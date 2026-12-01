@@ -20,9 +20,18 @@ static void set_errorf(const char *fmt, ...) {
   last_error_val = NULL;
 }
 
+typedef struct { V *v; int readable; } TextCtx;
+static V *text_c(void *ctx) {
+  TextCtx *t = ctx;
+  return join(cons(t->v, NIL), t->readable, "");
+}
+
 static void set_error(V *err) {
+  V *s;
+  TextCtx t = {err, err->t != T_STR};
   last_error_val = err;
-  snprintf(last_error, sizeof last_error, "%s", err->t == T_STR ? err->str : vstr(err));
+  snprintf(last_error, sizeof last_error, "%s",
+           protect(text_c, &t, &s) ? s->str : "error value is nested too deeply to print");
 }
 
 static bool require_init(const char *who) {
@@ -45,16 +54,12 @@ static int read_string_forms(const char *src, V **forms) {
   return 1;
 }
 
-static V *no_top_recur(V *value) {
-  if (value->t == T_RECUR) die("recur used outside a function or loop");
-  return value;
-}
-static V *eval_form(void *form) { return no_top_recur(eval_copy(form)); }
+static V *eval_form(void *form) { return eval_copy(form); }
 
 /* One reader/evaluator step for both whole streams and the recoverable REPL. */
 static V *eval_next(void *ctx) {
   V *form = read1(ctx);
-  return form == eof_marker ? form : no_top_recur(eval_top(form));
+  return form == eof_marker ? form : eval_top(form);
 }
 
 static V *run_forms(void *ctx) {
@@ -358,7 +363,9 @@ const char *tau_string_value(const tau_val *v) {
 }
 const char *tau_to_text(tau_val *v, bool readable) {
   if (!v || !require_init(__func__)) return NULL;
-  return text(v, readable);
+  TextCtx t = {v, readable};
+  V *s = run_protected(text_c, &t);
+  return s ? s->str : NULL;
 }
 
 /* ---------- lists ---------- */

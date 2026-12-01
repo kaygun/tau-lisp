@@ -72,6 +72,18 @@ static tau_val *host_obj_id(tau_val *args) {
   return tau_int(o->id);
 }
 
+static void check_error_boundaries(void) {
+  tau_clear_error();
+  CHECK(tau_eval(tau_read("(recur 1)")) == NULL);
+  CHECK(tau_last_error_val() && tau_is_string(tau_last_error_val()));
+  tau_val *deep = tau_nil();
+  for (int i = 0; i < 20000; i++) deep = tau_vec_push(tau_vec_new(), deep);
+  CHECK(tau_to_text(deep, true) == NULL && strstr(tau_last_error(), "nesting"));
+  tau_define("deep-value", deep);
+  CHECK(tau_eval_string("(throw deep-value)") == NULL);
+  CHECK(tau_last_error_val() == deep && strstr(tau_last_error(), "nested too deeply"));
+}
+
 int main(void) {
   /* Pre-init checks: should fail cleanly instead of crashing. */
   CHECK(!tau_is_initialized());
@@ -323,6 +335,7 @@ int main(void) {
     CHECK(result.values == 2 && result.errors == 1 && result.last == 9);
   }
 
+  check_error_boundaries();
   printf("embed: %d checks, %d failed\n", checks, failed);
   return failed != 0;
 }

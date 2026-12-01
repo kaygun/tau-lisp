@@ -103,7 +103,7 @@ PRIM(p_regex_replace) { /* (replace pattern s new): every match, replaced by the
   const char *replacement, *s = regex_args(&a, &re, &replacement, "replace");
   char *buf;
   size_t len, offset = 0, slen = strlen(s);
-  FILE *out = open_memstream(&buf, &len);
+  FILE *out = open_buffer(&buf, &len);
   for (;;) {
     regmatch_t m;
     int flags = offset ? REG_NOTBOL : 0;

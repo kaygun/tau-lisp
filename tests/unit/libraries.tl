@@ -176,3 +176,6 @@
   (check (= (filter math/prime? (range 50)) '(2 3 5 7 11 13 17 19 23 29 31 37 41 43 47)))
   (check (= [(math/prime? 3215031751) (math/prime? 9223372036854775783) (math/prime? 561)]
             [nil t nil])))
+
+(deftest mapcat-on-sets
+  (check (= (seq/mapcat (lambda (_) [1]) #{1 2 3}) '(1 1 1))))

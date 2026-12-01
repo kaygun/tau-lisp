@@ -34,6 +34,8 @@ static void printstr(const char *s, FILE *f) {
 }
 
 void print(V *x, FILE *f, int rd) {
+  int nested = iscoll(x);
+  if (nested) descend();
   switch (x->t) {
   case T_NIL: fputs("nil", f); break;
   case T_TRUE: fputs("t", f); break;
@@ -72,23 +74,47 @@ void print(V *x, FILE *f, int rd) {
     else fputs("#<userdata>", f);
     break;
   }
+  if (nested) value_depth--;
+}
+
+FILE *open_buffer(char **buf, size_t *len) {
+  FILE *f = open_memstream(buf, len);
+  if (!f) die("cannot open a memory stream");
+  return f;
+}
+
+typedef struct { void (*write)(FILE *, void *); FILE *f; void *ctx; } Render;
+static V *render_body(void *ctx) {
+  Render *r = ctx;
+  r->write(r->f, r->ctx);
+  return NIL;
+}
+V *render(void (*write)(FILE *, void *), void *ctx) {
+  char *buf;
+  size_t len;
+  V *ignored;
+  Render r = {write, open_buffer(&buf, &len), ctx};
+  int ok = protect(render_body, &r, &ignored);
+  fclose(r.f);
+  if (ok) return take_str(buf);
+  free(buf);
+  raise_value(errval);
 }
 
 /* Render a collection in its iteration order, without an intermediate list. */
-V *join(V *values, int readable, const char *sep) {
-  CollIter iter = coll_iter(values);
-  V *first = coll_next(&iter);
-  if (!first) return mkstr("");
-  char *buf;
-  size_t len;
-  FILE *f = open_memstream(&buf, &len);
-  print(first, f, readable);
-  for (V *value; (value = coll_next(&iter));) {
-    fputs(sep, f);
-    print(value, f, readable);
+typedef struct { CollIter items; V *first; int readable; const char *sep; } Join;
+static void write_join(FILE *f, void *ctx) {
+  Join *j = ctx;
+  print(j->first, f, j->readable);
+  for (V *value; (value = coll_next(&j->items));) {
+    fputs(j->sep, f);
+    print(value, f, j->readable);
   }
-  fclose(f);
-  return take_str(buf);
+}
+V *join(V *values, int readable, const char *sep) {
+  Join j = {coll_iter(values), NULL, readable, sep};
+  j.first = coll_next(&j.items);
+  return j.first ? render(write_join, &j) : mkstr("");
 }
 const char *text(V *x, int readable) { return join(cons(x, NIL), readable, "")->str; }
 const char *vstr(V *x) { return text(x, 1); }

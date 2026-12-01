@@ -28,6 +28,12 @@ static V *stream(FILE *f, const char *name, int pid, FILE *err, int binary) {
   return s;
 }
 
+static int wait_child(pid_t pid, int *status) {
+  pid_t r;
+  do r = waitpid(pid, status, 0); while (r < 0 && errno == EINTR);
+  return r > 0;
+}
+
 /* A process's exit status, 0 for a file. *err is set to the errno of a
  * failed fclose (a final write that did not succeed), or 0. */
 static int close_stream(V *s, int *err) {
@@ -36,7 +42,7 @@ static int close_stream(V *s, int *err) {
   if (fclose(s->io.f) != 0) *err = errno;
   s->io.f = NULL;
   int status = 0;
-  if (s->io.pid > 0 && waitpid(s->io.pid, &status, 0) > 0)
+  if (s->io.pid > 0 && wait_child(s->io.pid, &status))
     status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
   return s->io.status = (short)status;
 }
@@ -102,7 +108,7 @@ static _Noreturn void spawn_failed(FILE *err, int fd1, int fd2, pid_t pid) {
   int e = errno;
   if (fd1 >= 0) close(fd1);
   if (fd2 >= 0) close(fd2);
-  if (pid > 0) waitpid(pid, NULL, 0);
+  if (pid > 0) wait_child(pid, NULL);
   if (err) fclose(err);
   die("spawn: %s", strerror(e));
 }
@@ -180,7 +186,7 @@ PRIM(p_close) { /* closing again returns the same status */
  * malloc'd buffer; the buffer grows with what is read, not with limit */
 static char *slurp(FILE *f, long limit, size_t *len) {
   char *buf, chunk[4096];
-  FILE *out = open_memstream(&buf, len);
+  FILE *out = open_buffer(&buf, len);
   for (size_t total = 0, n;; total += n) {
     size_t want = sizeof chunk;
     if (limit >= 0 && (size_t)limit - total < want) want = (size_t)limit - total;

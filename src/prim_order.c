@@ -24,7 +24,7 @@ static V **sorted_keys(V *c) {
   qsort(k, n, sizeof(V *), cmp_values);
   return k;
 }
-static int compare(V *x, V *y) {
+static int compare_in(V *x, V *y) {
   if (isnum(x) && isnum(y)) {
     if (x->t == T_INT && y->t == T_INT) return cmp_long(x->i, y->i);
     int xnan = x->t == T_FLT && isnan(x->d), ynan = y->t == T_FLT && isnan(y->d);
@@ -69,6 +69,13 @@ static int compare(V *x, V *y) {
   case T_NIL: case T_TRUE: return 0;
   default: return cmp_ptr(x, y);
   }
+}
+static int compare(V *x, V *y) {
+  if (!iscoll(x)) return compare_in(x, y);
+  descend();
+  int r = compare_in(x, y);
+  value_depth--;
+  return r;
 }
 PRIM(p_compare) { V *x = arg(&a, "compare"); return num(compare(x, arg(&a, "compare"))); }
 

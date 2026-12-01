@@ -1410,7 +1410,7 @@ Public C/C++ embedding API.
 @item tau_internal.h
 Internal value type and @code{tau__*}-namespaced declarations.
 @item value.c
-Objects, symbols, equality, primitive registration.
+Objects, numbers, symbols, primitive registration.
 @item collection.c
 Persistent vectors, generic collection operations, shared traversal.
 @item error.c
