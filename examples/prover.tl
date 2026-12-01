@@ -11,7 +11,7 @@
 ; of :and :or :imp :iff. They compare structurally, so they work as map keys
 ; and set elements.
 
-(import (slurp :from io) (take drop any? find-first :from seq) regex string)
+(import (slurp :from io) (take drop any? find-first repeat :from seq) regex string)
 
 ; ============================================================================
 ; Formulas
@@ -32,14 +32,10 @@
   (let ((s (fstr* f)))
     (if (and (string/starts-with? s "(") (string/ends-with? s ")")) (string/substring s 1 -1) s)))
 
-; Strings are byte strings; display widths count UTF-8 characters, that is,
-; bytes that are not continuation bytes (0x80-0xBF).
-(def cont-lo (string/substring "À" 1))          ; the byte 0x80
-(def lead-lo (string/substring "¢" 0 1))        ; 0xC2, the smallest lead byte
+; Count UTF-8 characters for proof alignment.
 (defun ulen (s)
-  (count (filter (lambda (c) (not (and (>= (compare c cont-lo) 0) (< (compare c lead-lo) 0))))
-                 (string/chars s))))
-(defun rep (s n) (apply str (map (lambda (_) s) (range n))))
+  (count (filter (lambda (byte) (not (<= 128 byte 193))) (string/bytes s))))
+(defun rep (s n) (string/join "" (repeat n s)))
 (defun pad-right (s w) (str s (rep " " (- w (ulen s)))))
 (defun pad-left (s w) (str (rep " " (- w (ulen s))) s))
 
@@ -468,35 +464,30 @@
         ([c0 c1 c2] [(get cited 0) (get cited 1) (get cited 2)])
         (f0 (when c0 (get c0 :formula)))
         (f1 (when c1 (get c1 :formula)))
-        (bad (lambda (what) (error "Line " idx " " what))))
+        (bad (lambda (what) (error "Line " idx " " what)))
+        (direct (lambda (valid message)
+                  (unless valid (bad message))
+                  (require-accessible line cited))))
     (match rule
       ("PR" (unless (and (= n 0) (= path [])) (bad "is not a valid premise line.")))
       ("AS" (unless (and (= n 0) (not (= path []))) (bad "is not a valid assumption line.")))
-      ("R" (unless (= n 1) (bad "is not a valid reiteration line."))
-           (require-accessible line cited)
+      ("R" (direct (= n 1) "is not a valid reiteration line.")
            (unless (= f f0) (bad "reiterates the wrong formula.")))
-      ("X" (unless (= n 1) (bad "is not a valid explosion line."))
-           (require-accessible line cited)
+      ("X" (direct (= n 1) "is not a valid explosion line.")
            (unless (= f0 bot) (bad "does not cite bottom for explosion.")))
-      ("∧I" (unless (and (= n 2) (= (kind f) :and)) (bad "is not a valid ∧I line."))
-            (require-accessible line cited)
+      ("∧I" (direct (and (= n 2) (= (kind f) :and)) "is not a valid ∧I line.")
             (unless (= [:and f0 f1] f) (bad "conjoins the wrong formulas.")))
-      ("∧E" (unless (and (= n 1) (= (kind f0) :and)) (bad "is not a valid ∧E line."))
-            (require-accessible line cited)
+      ("∧E" (direct (and (= n 1) (= (kind f0) :and)) "is not a valid ∧E line.")
             (unless (or (= f (get f0 1)) (= f (get f0 2))) (bad "projects the wrong conjunct.")))
-      ("∨I" (unless (and (= n 1) (= (kind f) :or)) (bad "is not a valid ∨I line."))
-            (require-accessible line cited)
+      ("∨I" (direct (and (= n 1) (= (kind f) :or)) "is not a valid ∨I line.")
             (unless (or (= f0 (get f 1)) (= f0 (get f 2))) (bad "introduces the wrong disjunction.")))
-      ("→E" (unless (= n 2) (bad "is not a valid →E line."))
-            (require-accessible line cited)
+      ("→E" (direct (= n 2) "is not a valid →E line.")
             (unless (elim-ok? f0 f1 f (lambda (g) (match g ([:imp a b] [[a b]]) (_ nil))))
               (bad "is not licensed by →E.")))
-      ("↔E" (unless (= n 2) (bad "is not a valid ↔E line."))
-            (require-accessible line cited)
+      ("↔E" (direct (= n 2) "is not a valid ↔E line.")
             (unless (elim-ok? f0 f1 f (lambda (g) (match g ([:iff a b] [[a b] [b a]]) (_ nil))))
               (bad "is not licensed by ↔E.")))
-      ("¬E" (unless (and (= n 2) (= f bot)) (bad "is not a valid ¬E line."))
-            (require-accessible line cited)
+      ("¬E" (direct (and (= n 2) (= f bot)) "is not a valid ¬E line.")
             (unless (or (= f0 (neg f1)) (= f1 (neg f0))) (bad "does not cite complementary formulas.")))
       ("→I" (unless (and (= n 1) (= (kind f) :imp)) (bad "is not a valid →I line."))
             (check-discharge lines line c0 (get f 1) (get f 2)))

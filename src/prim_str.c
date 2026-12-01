@@ -101,9 +101,7 @@ PRIM(p_bytes) {
   const unsigned char *s = (const unsigned char *)sarg(&a, "bytes");
   size_t len = strlen((const char *)s);
   if (len > INT_MAX) die("bytes: string is too large for a vector");
-  V *v = coll(T_VEC, (int)len);
-  for (size_t i = 0; i < len; i++) v->vec.e[i] = num(s[i]);
-  return v;
+  return vec_from_bytes(s, (int)len);
 }
 
 PRIM(p_from_bytes) {
@@ -111,7 +109,6 @@ PRIM(p_from_bytes) {
   if (!iscons(xs) && xs != NIL && xs->t != T_VEC)
     die("from-bytes: expected a list or vector");
   CollIter iter = coll_iter(xs);
-  size_t len;
   if (xs->t == T_VEC) {
     long start = iscons(a) ? iarg(&a, "from-bytes") : 0;
     long end = iscons(a) ? iarg(&a, "from-bytes") : xs->vec.n;
@@ -119,12 +116,8 @@ PRIM(p_from_bytes) {
       die("from-bytes: vector range %ld..%ld is outside 0..%d", start, end, xs->vec.n);
     iter.items += start;
     iter.remaining = (int)(end - start);
-    len = (size_t)iter.remaining;
-  } else {
-    if (iscons(a)) die("from-bytes: a range requires a vector");
-    len = (size_t)list_length(xs);
-  }
-  char *s = GC_MALLOC_ATOMIC(len + 1);
+  } else if (iscons(a)) die("from-bytes: a range requires a vector");
+  char *s = GC_MALLOC_ATOMIC((size_t)coll_iter_size(&iter) + 1);
   size_t i = 0;
   for (V *x; (x = coll_next(&iter));) {
     if (x->t != T_INT || x->i < 1 || x->i > 255)

@@ -88,9 +88,7 @@
 (defun foldr (%f %acc %xs)                  ; (f x1 (f x2 (f x3 acc)))
   (foldl (lambda (%a %x) (%f %x %a)) %acc (reverse %xs)))
 (defun into (%to %from) (foldl conj %to %from))
-(defun %any? (%p %xs)
-  (loop ((%s (seq %xs)))
-    (cond ((= %s nil) nil) ((%p (car %s)) t) (else (recur (cdr %s))))))
+(defun %any? (%p %xs) (if (%position %p %xs) t nil))
 
 ; ---------- collections ----------
 (defun vector (& %xs) (into [] %xs))

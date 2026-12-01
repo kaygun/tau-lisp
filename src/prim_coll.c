@@ -167,6 +167,22 @@ PRIM(p_foldl) {
   return acc;
 }
 
+PRIM(p_position) {
+  V *predicate = arg(&a, "%position");
+  CollIter input = coll_iter(arg(&a, "%position"));
+  long index = 0;
+  for (V *x; (x = coll_next(&input)); index++) {
+    if (apply1(predicate, x) == NIL) continue;
+    V *match = coll(T_VEC, 2);
+    match->vec.e[0] = num(index);
+    match->vec.e[1] = x;
+    return match;
+  }
+  if (input.list && input.list != NIL)
+    die("car: %s is not a list", tname(input.list));
+  return NIL;
+}
+
 void init_prim_coll(void) {
   defprim("cons", p_cons); defprim("car", p_car); defprim("cdr", p_cdr);
   defprim("count", p_count); defprim("get", p_get); defprim("contains?", p_contains);
@@ -174,4 +190,5 @@ void init_prim_coll(void) {
   defprim("assoc", p_assoc); defprim("dissoc", p_dissoc); defprim("disj", p_dissoc);
   defprim("conj", p_conj); defprim("range", p_range);
   defprim("map", p_map); defprim("filter", p_filter); defprim("foldl", p_foldl);
+  defprim("%position", p_position);
 }

@@ -2,7 +2,7 @@
 ; math/mod-mul and math/mod-exp work for integers of any size. With twelve
 ; bases the test is exact below 3.3e24. (math/prime? is the library's version.)
 (import math random (every? any? find-first take :from seq)
-        (mod-exp mod-mul even? odd? prime-factors :from math))
+        (mod-exp odd? prime-factors :from math))
 
 (defun prime-by-division? (n)
   (and (> n 1)
@@ -16,26 +16,11 @@
 
 ; Miller-Rabin: write n - 1 = 2^s d with d odd. A prime n has a^d = 1, or
 ; a^(2^r d) = -1 for some r < s. A base that fails both proves n composite.
-(defun split-twos (m)
-  (loop ((s 0) (d m))
-    (if (even? d) (recur (inc s) (quot d 2)) [s d])))
-
+(def split-twos math/%split-twos)
 (defun mr-witness? (a n)
-  (let (([s d] (split-twos (dec n)))
-        (x (mod-exp a d n)))
-    (and (not (= x 1))
-         (loop ((r 0) (x x))
-           (cond ((= x (dec n)) nil)
-                 ((= r (dec s)) t)
-                 (else (recur (inc r) (mod-mul x x n))))))))
-
-; With the first twelve primes as bases the test is exact for n < 3.3e24.
-(def bases [2 3 5 7 11 13 17 19 23 29 31 37])
-(defun prime? (n)
-  (cond ((< n 2) nil)
-        ((contains? (into #{} bases) n) t)
-        ((any? (lambda (p) (= (mod n p) 0)) bases) nil)
-        (else (not (any? (mr-witness? _ n) bases)))))
+  (let (([s d] (split-twos (dec n)))) (math/%witness? a n s d)))
+(def bases math/%prime-bases)
+(def prime? math/prime?)
 
 ; The probabilistic form: each random base catches a composite with
 ; probability at least 3/4.

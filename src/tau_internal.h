@@ -126,7 +126,6 @@ long list_length(V *l);           /* the number of conses in l */
 V *num(long i);
 V *flt(double d);
 V *take_big(mpz_ptr z);           /* consume a temporary GMP integer, canonicalizing to T_INT */
-void get_mpz(mpz_ptr out, V *x);  /* an integer value into an initialized mpz */
 double num_dbl(V *x);             /* a number as a double */
 int num_cmp(V *x, V *y);          /* -1, 0, 1 by value; 2 if either is NaN (prim_num.c) */
 V *parse_number(const char *s);   /* int, big int, or float from decimal text; NULL if invalid */
@@ -147,6 +146,7 @@ V *coll(int t, int n);
 V *vec_suffix(V *v, int start); /* copy [start, length), with start in range */
 V *vec_push(V *v, V *x);
 V *vec_copy(V *c);              /* fresh vector in collection iteration order */
+V *vec_from_bytes(const unsigned char *bytes, int len);
 V *seq(V *c);
 V *coll_get(V *c, V *k, V *dflt); /* (get c k dflt); also used to call collections */
 V *coll_conj(V *c, V *x);              /* list: prepend; vector: append; set/map: add */

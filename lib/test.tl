@@ -57,7 +57,7 @@
 (defun run-tests ()
   (%box-set! %checks 0)
   (let ((tests (%unbox %tests))
-        (failed (foldl + 0 (map %run1 tests))))
+        (failed (foldl (lambda (n test) (+ n (%run1 test))) 0 tests)))
     (println (format "~d tests, ~d checks, ~d failed" (count tests) (%unbox %checks) failed))
     (%box-set! %tests [])
     (when (> failed 0) (error failed " test(s) failed"))

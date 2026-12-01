@@ -85,7 +85,7 @@ V *hm_find(V *c, V *k) {
   V *n = c->vec.root;
   if (!n) return NULL;
   uint64_t h = hash(k);
-  for (int d = 0; n; d++) {
+  for (int d = 0;; d++) {
     V *s = as_node(n)->k[slot(h, d)];
     if (!s) return NULL;
     if (d == LAST) {
@@ -95,7 +95,6 @@ V *hm_find(V *c, V *k) {
     if (s->t != T_NODE) return equal(car(s), k) ? s : NULL;
     n = s;
   }
-  return NULL;
 }
 
 /* Put entry e = (key . value) below node n (NULL means empty) at depth d.

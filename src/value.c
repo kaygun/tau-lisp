@@ -46,10 +46,6 @@ V *take_big(mpz_ptr z) {
   mpz_clear(z);
   return v;
 }
-void get_mpz(mpz_ptr out, V *x) {
-  if (x->t == T_BIG) mpz_set(out, x->z);
-  else mpz_set_si(out, x->i);
-}
 double num_dbl(V *x) {
   return x->t == T_FLT ? x->d : x->t == T_BIG ? mpz_get_d(x->z) : (double)x->i;
 }

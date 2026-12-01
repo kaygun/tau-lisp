@@ -224,11 +224,7 @@ PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or
   size_t len;
   unsigned char *buf = (unsigned char *)slurp(s->io.f, want, &len);
   if (len > INT_MAX) { free(buf); die("read: the stream holds more bytes than a vector can"); }
-  V *v = NIL;
-  if (len > 0 || want == 0) {
-    v = coll(T_VEC, (int)len);
-    for (size_t i = 0; i < len; i++) v->vec.e[i] = num(buf[i]);
-  }
+  V *v = len || want == 0 ? vec_from_bytes(buf, (int)len) : NIL;
   free(buf);
   return v;
 }

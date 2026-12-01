@@ -99,11 +99,10 @@ test-lsp: tau
 	python3 tests/test_lsp.py ./tau
 
 # Host programs: only the public header, linked against the static or shared library.
-build/embed_test: tests/embed_test.c src/tau.h build/libtau.a
-	$(CC) $(CFLAGS) -Isrc -o $@ $< build/libtau.a $(LDLIBS)
-
-build/embed_test_shared: tests/embed_test.c src/tau.h $(SHLIB)
-	$(CC) $(CFLAGS) -Isrc -o $@ $< -Lbuild -ltau $(LDLIBS)
+build/embed_test build/embed_test_shared: tests/embed_test.c src/tau.h
+	$(CC) $(CFLAGS) -Isrc -o $@ tests/embed_test.c $(filter build/%,$^) $(LDLIBS)
+build/embed_test: build/libtau.a
+build/embed_test_shared: $(SHLIB)
 
 bench: tau
 	./tau bench/bench.tl

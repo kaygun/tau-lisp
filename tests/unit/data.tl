@@ -2,6 +2,9 @@
 
 (def crlf (string/from-bytes [13 10]))
 
+(defmacro reject-inputs (f & inputs)
+  (cons 'do (map (lambda (input) (list check-error (list f input))) inputs)))
+
 (deftest json-values
   (check (= (json/parse (str " \t" crlf " {\"a\":[true,false,null,{},[],0,-7,2.5e+2]} "))
             {"a" [t nil :null {} [] 0 -7 250.0]}))
@@ -15,27 +18,15 @@
     (check (= (json/parse (json/encode value)) value))))
 
 (deftest json-errors
-  (check-error (json/parse ""))
-  (check-error (json/parse "00"))
-  (check-error (json/parse "-"))
-  (check-error (json/parse "1."))
-  (check-error (json/parse "1e+"))
-  (check-error (json/parse "1e999"))
-  (check-error (json/parse "false true"))
-  (check-error (json/parse "[1,]"))
-  (check-error (json/parse "{\"a\":1,\"\\u0061\":2}"))
-  (check-error (json/parse "{\"a\" 2}"))
-  (check-error (json/parse "\"\\u0000\""))
-  (check-error (json/parse "\"\\udc00\""))
-  (check-error (json/parse "\"\\ud800\\u0041\""))
-  (check-error (json/parse "\"\\uZZZZ\""))
-  (check-error (json/parse "\"\n\""))
-  (check-error (json/parse (string/from-bytes [34 192 128 34])))
-  (check-error (json/parse (string/from-bytes [34 237 160 128 34])))
-  (check-error (json/encode (string/from-bytes [244 144 128 128])))
-  (check-error (json/encode {:not-a-string 1}))
-  (check-error (json/encode '(1 2)))
-  (check-error (json/encode (string/to-number "inf")))
+  (reject-inputs json/parse
+    "" "00" "-" "1." "1e+" "1e999" "false true" "[1,]"
+    "{\"a\":1,\"\\u0061\":2}" "{\"a\" 2}"
+    "\"\\u0000\"" "\"\\udc00\"" "\"\\ud800\\u0041\""
+    "\"\\uZZZZ\"" "\"\n\""
+    (string/from-bytes [34 192 128 34]) (string/from-bytes [34 237 160 128 34]))
+  (reject-inputs json/encode
+    (string/from-bytes [244 144 128 128]) {:not-a-string 1}
+    '(1 2) (string/to-number "inf"))
   (check (= (try (json/parse (str "[" crlf "  ]x")) (catch message message))
             "json: line 2, column 4: trailing input")))
 
@@ -49,12 +40,10 @@
   (check (= (csv/parse-maps (str "name,id" crlf "Ada,00123\n\"a,b\",004"))
             [{"name" "Ada" "id" "00123"} {"name" "a,b" "id" "004"}]))
   (check (= (csv/parse-maps "a,b\n") []))
-  (check-error (csv/parse "a\"b"))
-  (check-error (csv/parse "\"a"))
-  (check-error (csv/parse "\"a\" x"))
-  (check-error (csv/parse (str "a" (string/from-bytes [13]) "b")))
-  (check-error (csv/parse-maps "a,a\n1,2"))
-  (check-error (csv/parse-maps "a,b\n1"))
+  (reject-inputs csv/parse
+    "a\"b" "\"a" "\"a\" x" (str "a" (string/from-bytes [13]) "b"))
+  (reject-inputs csv/parse-maps
+    "a,a\n1,2" "a,b\n1")
   (check (= (try (csv/parse-maps (str "a,b" crlf "1")) (catch message message))
             "csv: line 2, column 1: row width does not match the header")))
 

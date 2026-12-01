@@ -48,18 +48,16 @@ V *vec_push(V *v, V *x) {
 
 V *coll_get(V *c, V *k, V *dflt) {
   switch (c->t) {
-  case T_VEC:
+  case T_VEC: case T_CONS: case T_NIL:
     if (k->t == T_BIG) return dflt; /* far outside any vector */
-    if (k->t != T_INT) die("get: vector index must be an integer, got %s", tname(k));
-    return k->i >= 0 && k->i < c->vec.n ? c->vec.e[k->i] : dflt;
-  case T_MAP: { V *f = hm_find(c, k); return f ? cdr(f) : dflt; }
-  case T_SET: return hm_find(c, k) ? k : dflt;
-  case T_CONS: case T_NIL:
-    if (k->t == T_BIG) return dflt;
-    if (k->t != T_INT) die("get: list index must be an integer, got %s", tname(k));
+    if (k->t != T_INT)
+      die("get: %s index must be an integer, got %s", c->t == T_VEC ? "vector" : "list", tname(k));
     if (k->i < 0) return dflt;
+    if (c->t == T_VEC) return k->i < c->vec.n ? c->vec.e[k->i] : dflt;
     for (long i = k->i; iscons(c); c = cdr(c), i--) if (!i) return car(c);
     return dflt;
+  case T_MAP: { V *f = hm_find(c, k); return f ? cdr(f) : dflt; }
+  case T_SET: return hm_find(c, k) ? k : dflt;
   }
   die("get: %s is not a collection", tname(c));
 }
@@ -106,6 +104,12 @@ int coll_vector_size(const CollIter *it) {
 V *vec_copy(V *c) {
   if (c->t == T_VEC) return vec_suffix(c, 0);
   return vec_from_iter(coll_iter(c));
+}
+
+V *vec_from_bytes(const unsigned char *bytes, int len) {
+  V *v = coll(T_VEC, len);
+  for (int i = 0; i < len; i++) v->vec.e[i] = num(bytes[i]);
+  return v;
 }
 
 /* Any collection as a list, preserving the tail when c is already a list. */

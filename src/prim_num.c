@@ -205,10 +205,9 @@ PRIM(p_pow) {
     }
     if (!e) return num(r);
   }
-  mpz_t z;
+  mpz_t z, base;
   mpz_init(z);
-  get_mpz(z, x);
-  mpz_pow_ui(z, z, (unsigned long)y->i);
+  mpz_pow_ui(z, integer_operand(x, base), (unsigned long)y->i);
   return take_big(z);
 }
 
@@ -225,12 +224,11 @@ PRIM(p_mod_mul) {
   V *x = int_arg(&a, "mod-mul"), *y = int_arg(&a, "mod-mul"), *m = modulus_arg(&a, "mod-mul");
   if (x->t == T_INT && y->t == T_INT && m->t == T_INT)
     return num(mulmod(reduce(x->i, m->i), reduce(y->i, m->i), m->i));
-  mpz_t p, q, n;
-  mpz_inits(p, q, n, NULL);
-  get_mpz(p, x); get_mpz(q, y); get_mpz(n, m);
-  mpz_mul(p, p, q);
-  mpz_mod(p, p, n);
-  return take_big(p);
+  mpz_t p, q, n, result;
+  mpz_init(result);
+  mpz_mul(result, integer_operand(x, p), integer_operand(y, q));
+  mpz_mod(result, result, integer_operand(m, n));
+  return take_big(result);
 }
 PRIM(p_mod_exp) {
   V *b = int_arg(&a, "mod-exp"), *e = int_arg(&a, "mod-exp"), *m = modulus_arg(&a, "mod-exp");
@@ -241,19 +239,17 @@ PRIM(p_mod_exp) {
       if (k & 1) r = mulmod(r, x, m->i);
     return num(r);
   }
-  mpz_t x, k, n;
-  mpz_inits(x, k, n, NULL);
-  get_mpz(x, b); get_mpz(k, e); get_mpz(n, m);
-  mpz_powm(x, x, k, n);
-  return take_big(x);
+  mpz_t x, k, n, result;
+  mpz_init(result);
+  mpz_powm(result, integer_operand(b, x), integer_operand(e, k), integer_operand(m, n));
+  return take_big(result);
 }
 PRIM(p_isqrt) { /* the largest r with r * r <= n */
   V *n = int_arg(&a, "isqrt");
   if (mpz_sgn_v(n) < 0) die("isqrt: negative argument %s", vstr(n));
-  mpz_t z;
+  mpz_t z, operand;
   mpz_init(z);
-  get_mpz(z, n);
-  mpz_sqrt(z, z);
+  mpz_sqrt(z, integer_operand(n, operand));
   return take_big(z);
 }
 

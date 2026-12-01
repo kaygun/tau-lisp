@@ -145,10 +145,14 @@ static Env *enter_eval(V *f, V *a, Env *env) {
   return enter(f, evlis(a, env));
 }
 
-static V *eval_body(V *body, Env *env) {
-  if (!iscons(body)) return NIL;
+static V *body_tail(V *body, Env *env) {
+  if (!iscons(body)) return NULL;
   for (; iscons(cdr(body)); body = cdr(body)) eval(car(body), env);
-  return eval(car(body), env);
+  return car(body);
+}
+static V *eval_body(V *body, Env *env) {
+  V *last = body_tail(body, env);
+  return last ? eval(last, env) : NIL;
 }
 
 /* A call with holes, (f a _ b _), evaluates f and the other arguments now and
@@ -183,10 +187,8 @@ static V *hole_fn(V *f, V *a, Env *env) {
  * tail position. Used by every form whose body is an implicit `do`. */
 #define TAIL_BODY(body)                                        \
   do {                                                         \
-    V *b_ = (body);                                            \
-    if (!iscons(b_)) return NIL;                               \
-    for (; iscons(cdr(b_)); b_ = cdr(b_)) eval(car(b_), env);  \
-    x = car(b_);                                               \
+    x = body_tail((body), env);                                \
+    if (!x) return NIL;                                        \
     goto tail;                                                 \
   } while (0)
 
@@ -213,14 +215,17 @@ static Try try_parts(V *a, Env *env) {
   return t;
 }
 static V *try_body(void *t) { return eval_body(((Try *)t)->body, ((Try *)t)->env); }
+static int try_result(Try *t, Env **env, V **result) {
+  if (protect(try_body, t, result)) return 1;
+  if (!t->pat || !match_pattern(t->pat, errval, env)) raise_value(errval);
+  return 0;
+}
 /* the body, and the handler if the body raises an error its pattern matches */
 static V *try_guarded(void *ctx) {
   Try *t = ctx;
   V *r;
   Env *e = t->env;
-  if (protect(try_body, t, &r)) return r;
-  if (t->pat && match_pattern(t->pat, errval, &e)) return eval_body(t->handler, e);
-  raise_value(errval);
+  return try_result(t, &e, &r) ? r : eval_body(t->handler, e);
 }
 static V *try_cleanup(void *ctx) {
   Try *t = ctx;
@@ -310,10 +315,7 @@ tail:
     Try t = try_parts(a, env);
     V *r;
     if (!t.cleanup) {
-      if (protect(try_body, &t, &r)) return no_recur(r);
-      Env *e2 = env;
-      if (!t.pat || !match_pattern(t.pat, errval, &e2)) raise_value(errval);
-      env = e2;
+      if (try_result(&t, &env, &r)) return no_recur(r);
       TAIL_BODY(t.handler);
     }
     return no_recur(protect_cleanup(try_guarded, &t, try_cleanup, &t));

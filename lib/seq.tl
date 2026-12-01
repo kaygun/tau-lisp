@@ -22,16 +22,9 @@
   (if (vector? c)
       (let ((n (count c))) (if (= n 0) nil (get c (dec n))))
       (foldl (lambda (_ x) x) nil c)))
-(defun %position (p c)                                   ; [i x] for the first x where p holds, or nil
-  (if (vector? c)
-      (let ((n (count c)))
-        (loop ((i 0))
-          (if (= i n) nil (let ((x (get c i))) (if (p x) [i x] (recur (inc i)))))))
-      (loop ((s (seq c)) (i 0))
-        (cond ((= s nil) nil) ((p (car s)) [i (car s)]) (else (recur (cdr s) (inc i)))))))
 (defun index-of (x c) (first (%position (= _ x) c)))     ; the position of x, or nil
 (defun find-first (p c) (second (%position p c)))        ; the first element where p holds
-(defun any? (p c) (if (%position p c) t nil))
+(defun any? (p c) (%any? p c))
 (defun every? (p c) (not (any? (lambda (x) (not (p x))) c)))
 
 ; ---------- taking apart ----------

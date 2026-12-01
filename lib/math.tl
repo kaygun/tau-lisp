@@ -98,11 +98,14 @@
 (def %prime-bases [2 3 5 7 11 13 17 19 23 29 31 37])
 (def %prime-base-set (into #{} %prime-bases))
 
+(defun %split-twos (m)
+  (loop ((s 0) (d m))
+    (if (even? d) (recur (inc s) (quot d 2)) [s d])))
+
 (defun prime? (n)
   (cond ((< n 2) nil)
         ((contains? %prime-base-set n) t)
         ((any? (lambda (p) (= (mod n p) 0)) %prime-bases) nil)
         (else
-         (let (([s d] (loop ((s 0) (d (dec n)))
-                        (if (even? d) (recur (inc s) (quot d 2)) [s d]))))
+         (let (([s d] (%split-twos (dec n))))
            (not (any? (lambda (a) (%witness? a n s d)) %prime-bases))))))
