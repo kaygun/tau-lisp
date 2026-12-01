@@ -4,7 +4,7 @@
 ; Arguments may be any collections; results are sets. (Sets themselves are
 ; the core literal #{...}, built with hash-set or (into #{} coll).)
 
-(import (every? :from seq))
+(import (every? %group-into :from seq))
 
 (defun %as-set (c) (if (set? c) c (into #{} c)))
 
@@ -51,4 +51,4 @@
          #{[]} cs))
 
 (defun partition-by (f c)                      ; a map from (f x) to the set of such x
-  (foldl (lambda (m x) (let ((k (f x))) (assoc m k (conj (get m k #{}) x)))) {} c))
+  (%group-into #{} f c))

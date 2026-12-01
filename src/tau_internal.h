@@ -89,6 +89,7 @@ static inline int iscons(V *x) { return x->t == T_CONS; }
 static inline int iskw(V *x) { return x->t == T_SYM && x->sym.name[0] == ':'; }
 static inline int isint(V *x) { return x->t == T_INT || x->t == T_BIG; }
 static inline int isnum(V *x) { return isint(x) || x->t == T_FLT; }
+static inline int cmp_long(long x, long y) { return (x > y) - (x < y); }
 static inline V *boolv(int b) { return b ? TRUE : NIL; }
 
 /* special forms, dispatched by sym.form */
@@ -164,6 +165,12 @@ static inline long coll_iter_size(const CollIter *it) {
   return it->list ? list_length(it->list) : it->remaining;
 }
 int coll_vector_size(const CollIter *it);
+static inline V *vec2(V *a, V *b) {
+  V *v = coll(T_VEC, 2);
+  v->vec.e[0] = a;
+  v->vec.e[1] = b;
+  return v;
+}
 /* NULL means end of input. Tau nil is an ordinary element. */
 static inline V *coll_next(CollIter *it) {
   if (it->list) {
@@ -175,10 +182,9 @@ static inline V *coll_next(CollIter *it) {
   if (!it->remaining) return NULL;
   it->remaining--;
   if (!it->pairs) return *it->items++;
-  V *pair = coll(T_VEC, 2);
-  pair->vec.e[0] = *it->items++;
-  pair->vec.e[1] = *it->items++;
-  return pair;
+  V **entry = it->items;
+  it->items += 2;
+  return vec2(entry[0], entry[1]);
 }
 
 /* hamt.c: maps and sets (a set stores each element as its own value) */

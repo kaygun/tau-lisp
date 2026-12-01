@@ -8,8 +8,10 @@
   (loop ((p i))
     (if (contains? #{32 9 10 13} (get input p)) (recur (+ p 1)) p)))
 
+(defun digit? (b) (and b (<= 48 b 57)))
+
 (defun hex-digit (b)
-  (cond ((and b (<= 48 b 57)) (- b 48))
+  (cond ((digit? b) (- b 48))
         ((and b (<= 65 b 70)) (- b 55))
         ((and b (<= 97 b 102)) (- b 87))))
 
@@ -87,8 +89,6 @@
               (let (([bytes next] (escaped-unicode input (+ end 2))))
                 (recur next (cons (string/from-bytes bytes) parts))))
              (else (json-error input (+ end 1) "invalid string escape")))))))))
-
-(defun digit? (b) (and b (<= 48 b 57)))
 
 (defun digits (input start)
   (let ((end (data-reader/span input start 48 57 "")))

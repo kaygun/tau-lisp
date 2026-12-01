@@ -89,8 +89,9 @@
     (%like c (map second (%sort (map (lambda (x) [(key x) x]) c) cmp)))))
 
 ; ---------- summarizing ----------
-(defun group-by (f c)                                    ; key -> vector of elements, in order
-  (foldl (lambda (m x) (let ((k (f x))) (assoc m k (conj (get m k []) x)))) {} c))
+(defun %group-into (empty f c)
+  (foldl (lambda (m x) (let ((k (f x))) (assoc m k (conj (get m k empty) x)))) {} c))
+(defun group-by (f c) (%group-into [] f c))              ; key -> vector of elements, in order
 (defun frequencies (c) (foldl (lambda (m x) (assoc m x (inc (get m x 0)))) {} c))
 (defun sum (c) (foldl + 0 c))
 (defun min (c) (foldl (lambda (a b) (if (< (compare b a) 0) b a)) (first c) (rest c)))

@@ -45,6 +45,9 @@
             (recur (conj order (get chosen 0))
                    (disj remaining (get chosen 0))))))))
 
+(defun add-weight (graph edge weight)
+  (assoc graph edge (+ weight (get graph edge 0))))
+
 ; Contract a and b into the set of their original vertices. Parallel edges
 ; are added; self-loops disappear.
 (defun shrink-graph (graph a b)
@@ -56,8 +59,8 @@
          (cond ((and has-a has-b) out)
                ((or has-a has-b)
                 (let ((other (car (seq (difference edge #{a b})))))
-                  (assoc out #{merged other} (+ weight (get out #{merged other} 0)))))
-               (else (assoc out edge (+ weight (get out edge 0)))))))
+                  (add-weight out #{merged other} weight)))
+               (else (add-weight out edge weight)))))
      {} graph)))
 
 ; Returns [weight side-a side-b]. The first side is a set of original

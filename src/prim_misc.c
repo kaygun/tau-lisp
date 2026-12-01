@@ -10,8 +10,12 @@ PRIM(p_eq) {
 PRIM(p_type) { return type_kw(arg(&a, "type")); }
 
 /* ---------- output and strings ---------- */
-PRIM(p_print) { fprintf(current_out(), "%s\n", join(a, 1, " ")->str); return NIL; }   /* strings keep their quotes */
-PRIM(p_println) { fprintf(current_out(), "%s\n", join(a, 0, " ")->str); return NIL; } /* strings print raw */
+static V *print_line(V *values, int readable) {
+  fprintf(current_out(), "%s\n", join(values, readable, " ")->str);
+  return NIL;
+}
+PRIM(p_print) { return print_line(a, 1); }   /* strings keep their quotes */
+PRIM(p_println) { return print_line(a, 0); } /* strings print raw */
 PRIM(p_str) { return join(a, 0, ""); }
 PRIM(p_error) { die("%s", join(a, 0, "")->str); }
 

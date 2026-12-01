@@ -14,7 +14,7 @@ static V *narg(V **a, const char *who) {
   if (!isnum(x)) die("%s: expected a number, got %s", who, tname(x));
   return x;
 }
-static int mpz_sgn_v(V *x) { return x->t == T_BIG ? mpz_sgn(x->z) : (x->i > 0) - (x->i < 0); }
+static int mpz_sgn_v(V *x) { return x->t == T_BIG ? mpz_sgn(x->z) : cmp_long(x->i, 0); }
 
 /* p / q as a double, for integers too large for a double each */
 static double ratio(mpz_srcptr p, mpz_srcptr q) {
@@ -120,18 +120,16 @@ PRIM(p_mod) {
 
 /* numeric comparison chains: (< 1 2 3), mixing ints and floats freely */
 int num_cmp(V *x, V *y) {
-  if (x->t == T_INT && y->t == T_INT) return (x->i > y->i) - (x->i < y->i);
+  if (x->t == T_INT && y->t == T_INT) return cmp_long(x->i, y->i);
   if (x->t == T_BIG || y->t == T_BIG) {
     if (isint(x) && isint(y)) {
       if (x->t != T_BIG) return mpz_sgn(y->z) > 0 ? -1 : 1; /* a T_BIG is beyond any long */
       if (y->t != T_BIG) return mpz_sgn(x->z) > 0 ? 1 : -1;
-      int c = mpz_cmp(x->z, y->z);
-      return (c > 0) - (c < 0);
+      return cmp_long(mpz_cmp(x->z, y->z), 0);
     }
     V *b = x->t == T_BIG ? x : y, *f = x->t == T_BIG ? y : x;
     if (isnan(f->d)) return 2;
-    int c = mpz_cmp_d(b->z, f->d);
-    c = (c > 0) - (c < 0);
+    int c = cmp_long(mpz_cmp_d(b->z, f->d), 0);
     return b == x ? c : -c;
   }
   long double p = x->t == T_INT ? (long double)x->i : (long double)x->d;

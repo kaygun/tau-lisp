@@ -45,13 +45,16 @@ static int read_string_forms(const char *src, V **forms) {
   return 1;
 }
 
+static V *no_top_recur(V *value) {
+  if (value->t == T_RECUR) die("recur used outside a function or loop");
+  return value;
+}
+static V *eval_form(void *form) { return no_top_recur(eval_copy(form)); }
+
 /* One reader/evaluator step for both whole streams and the recoverable REPL. */
 static V *eval_next(void *ctx) {
   V *form = read1(ctx);
-  if (form == eof_marker) return eof_marker;
-  V *value = eval_top(form);
-  if (value->t == T_RECUR) die("recur used outside a function or loop");
-  return value;
+  return form == eof_marker ? form : no_top_recur(eval_top(form));
 }
 
 static V *run_forms(void *ctx) {
@@ -66,10 +69,7 @@ static V *run_forms(void *ctx) {
 /* Evaluate each of a list of forms (unchanged: each runs as a copy). */
 static V *run_form_list(void *forms) {
   V *last = NIL;
-  for (V *l = forms; iscons(l); l = cdr(l)) {
-    last = eval_copy(car(l));
-    if (last->t == T_RECUR) die("recur used outside a function or loop");
-  }
+  for (V *l = forms; iscons(l); l = cdr(l)) last = eval_form(car(l));
   return last;
 }
 
@@ -203,13 +203,10 @@ tau_val *tau_read(const char *src) {
   return read_string_forms(src, &forms) ? cons(S_do, forms) : NULL;
 }
 
-static V *eval_c(void *form) { return eval_copy(form); }
 tau_val *tau_eval(tau_val *form) {
   if (!require_init(__func__)) return NULL;
   if (!form) { set_errorf("tau_eval: form is NULL"); return NULL; }
-  V *r = run_protected(eval_c, form);
-  if (r && r->t == T_RECUR) { set_errorf("recur used outside a function or loop"); return NULL; }
-  return r;
+  return run_protected(eval_form, form);
 }
 tau_val *tau_eval_string(const char *src) {
   if (!require_init(__func__)) return NULL;
@@ -276,7 +273,7 @@ void tau_unpin(tau_pin *p) { if (p) GC_FREE(p); }
 /* ---------- scalar constructors ---------- */
 tau_val *tau_nil(void) { return NIL; }
 tau_val *tau_true(void) { return TRUE; }
-tau_val *tau_bool(bool b) { return b ? TRUE : NIL; }
+tau_val *tau_bool(bool b) { return boolv(b); }
 tau_val *tau_int(long i) { return require_init(__func__) ? num(i) : NULL; }
 tau_val *tau_float(double d) { return require_init(__func__) ? flt(d) : NULL; }
 tau_val *tau_string(const char *s) {
@@ -319,21 +316,20 @@ tau_val *tau_userdata(const char *tag, void *ptr, tau_finalizer finalizer) {
   return v;
 }
 bool tau_is_userdata(const tau_val *v, const char *tag) {
-  if (!v || v->t != T_USERDATA) return false;
-  if (!tag) return true;
-  return v->ud.tag && strcmp(v->ud.tag, tag) == 0;
+  return v && v->t == T_USERDATA &&
+         (!tag || (v->ud.tag && strcmp(v->ud.tag, tag) == 0));
 }
 void *tau_userdata_ptr(const tau_val *v, const char *tag) {
   return tau_is_userdata(v, tag) ? v->ud.ptr : NULL;
 }
 const char *tau_userdata_tag(const tau_val *v) {
-  return (v && v->t == T_USERDATA) ? v->ud.tag : NULL;
+  return tau_is_userdata(v, NULL) ? v->ud.tag : NULL;
 }
 
 /* ---------- predicates & inspection ---------- */
 bool tau_is_nil(const tau_val *v) { return v && v->t == T_NIL; }
 bool tau_is_true(const tau_val *v) { return v && v->t == T_TRUE; }
-bool tau_is_bool(const tau_val *v) { return v && (v->t == T_NIL || v->t == T_TRUE); }
+bool tau_is_bool(const tau_val *v) { return tau_is_nil(v) || tau_is_true(v); }
 bool tau_is_pair(const tau_val *v) { return v && v->t == T_CONS; }
 bool tau_is_number(const tau_val *v) { return v && isnum((V *)v); }
 bool tau_is_int(const tau_val *v) { return v && isint((V *)v); }
@@ -372,7 +368,7 @@ tau_val *tau_cons(tau_val *a, tau_val *d) {
 tau_val *tau_car(tau_val *v) { return v && iscons(v) ? car(v) : NIL; }
 tau_val *tau_cdr(tau_val *v) { return v && iscons(v) ? cdr(v) : NIL; }
 size_t tau_list_len(const tau_val *v) {
-  return v && iscons((V *)v) ? (size_t)list_length((V *)v) : 0;
+  return v ? (size_t)list_length((V *)v) : 0;
 }
 
 /* ---------- vectors ---------- */
@@ -384,42 +380,42 @@ tau_val *tau_vec_from(tau_val *const *elems, size_t n) {
   return v;
 }
 tau_val *tau_vec_push(tau_val *vec, tau_val *elem) {
-  return (require_init(__func__) && vec && vec->t == T_VEC) ? vec_push(vec, elem ? elem : NIL) : NULL;
+  return (require_init(__func__) && tau_is_vector(vec)) ? vec_push(vec, elem ? elem : NIL) : NULL;
 }
-size_t tau_vec_len(const tau_val *vec) { return (vec && vec->t == T_VEC) ? (size_t)vec->vec.n : 0; }
+size_t tau_vec_len(const tau_val *vec) { return tau_is_vector(vec) ? (size_t)vec->vec.n : 0; }
 tau_val *tau_vec_get(const tau_val *vec, size_t index) {
-  return (vec && vec->t == T_VEC && index < (size_t)vec->vec.n) ? vec->vec.e[index] : NULL;
+  return (tau_is_vector(vec) && index < (size_t)vec->vec.n) ? vec->vec.e[index] : NULL;
 }
 
 /* ---------- maps ---------- */
 tau_val *tau_map_new(void) { return require_init(__func__) ? coll(T_MAP, 0) : NULL; }
 tau_val *tau_map_put(tau_val *map, tau_val *key, tau_val *val) {
-  return (require_init(__func__) && map && map->t == T_MAP && key)
+  return (require_init(__func__) && tau_is_map(map) && key)
              ? map_put(map, key, val ? val : NIL)
              : NULL;
 }
 tau_val *tau_map_del(tau_val *map, tau_val *key) {
-  return (require_init(__func__) && map && map->t == T_MAP && key) ? map_del(map, key) : NULL;
+  return (require_init(__func__) && tau_is_map(map) && key) ? map_del(map, key) : NULL;
 }
 tau_val *tau_map_get(const tau_val *map, tau_val *key) {
-  if (!map || map->t != T_MAP || !key) return NULL;
+  if (!tau_is_map(map) || !key) return NULL;
   V *e = hm_find((V *)map, key);
   return e ? cdr(e) : NULL;
 }
-size_t tau_map_len(const tau_val *map) { return (map && map->t == T_MAP) ? (size_t)map->vec.n : 0; }
+size_t tau_map_len(const tau_val *map) { return tau_is_map(map) ? (size_t)map->vec.n : 0; }
 tau_val *tau_map_entries(const tau_val *map) {
-  return (require_init(__func__) && map && map->t == T_MAP) ? seq((V *)map) : NULL;
+  return (require_init(__func__) && tau_is_map(map)) ? seq((V *)map) : NULL;
 }
 
 /* ---------- sets ---------- */
 tau_val *tau_set_new(void) { return require_init(__func__) ? coll(T_SET, 0) : NULL; }
 tau_val *tau_set_add(tau_val *set, tau_val *elem) {
-  return (require_init(__func__) && set && set->t == T_SET && elem) ? set_add(set, elem) : NULL;
+  return (require_init(__func__) && tau_is_set(set) && elem) ? set_add(set, elem) : NULL;
 }
 tau_val *tau_set_del(tau_val *set, tau_val *elem) {
-  return (require_init(__func__) && set && set->t == T_SET && elem) ? map_del(set, elem) : NULL;
+  return (require_init(__func__) && tau_is_set(set) && elem) ? map_del(set, elem) : NULL;
 }
 bool tau_set_has(const tau_val *set, tau_val *elem) {
-  return set && set->t == T_SET && elem && hm_find((V *)set, elem) != NULL;
+  return tau_is_set(set) && elem && hm_find((V *)set, elem) != NULL;
 }
-size_t tau_set_len(const tau_val *set) { return (set && set->t == T_SET) ? (size_t)set->vec.n : 0; }
+size_t tau_set_len(const tau_val *set) { return tau_is_set(set) ? (size_t)set->vec.n : 0; }

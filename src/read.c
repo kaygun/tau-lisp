@@ -184,8 +184,5 @@ V *source_diagnostic(const char *source) {
   V *ignored;
   int line;
   if (read_source(f, &ignored, &line)) return NIL;
-  V *diagnostic = coll(T_VEC, 2);
-  diagnostic->vec.e[0] = num(line);
-  diagnostic->vec.e[1] = errval;
-  return diagnostic;
+  return vec2(num(line), errval);
 }

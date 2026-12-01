@@ -35,10 +35,7 @@
                   (let ((left (- (get out edge) amount)))
                     (if (= left 0) (dissoc out edge) (assoc out edge left))))
                 graph path)))
-    (foldl (lambda (out edge)
-             (let ((back (reverse-edge edge)))
-               (assoc out back (+ amount (get out back 0)))))
-           after-forward path)))
+    (add-path-flow after-forward (map reverse-edge path) amount)))
 
 (defun path-capacity (graph path)
   (foldl (lambda (capacity edge) (math/min capacity (get graph edge)))

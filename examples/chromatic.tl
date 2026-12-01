@@ -53,16 +53,19 @@
 (defun graph (n edges)
   {:vertices (into #{} (range n)) :edges (map (into #{} _) edges :type :set)})
 
-(defun cycle (n) (graph n (map (lambda (i) [i (mod (inc i) n)]) (range n))))
+; The edges of a cycle on the n vertices from start, joined by steps of step.
+(defun cycle-edges (n start step)
+  (map (lambda (i) [(+ start i) (+ start (mod (+ i step) n))]) (range n)))
+(defun spokes (n) (map (lambda (i) [i (+ n i)]) (range n)))
+
+(defun cycle (n) (graph n (cycle-edges n 0 1)))
 (defun complete (n)
   (graph n (mapcat (lambda (i) (map (lambda (j) [i j]) (range (inc i) n))) (range n))))
 (defun path (n) (graph n (map (lambda (i) [i (inc i)]) (range (dec n)))))
 
 ; The Petersen graph: an outer 5-cycle, an inner pentagram, and spokes.
 (def petersen
-  (graph 10 (concat (map (lambda (i) [i (mod (inc i) 5)]) (range 5))
-                    (map (lambda (i) [(+ 5 i) (+ 5 (mod (+ i 2) 5))]) (range 5))
-                    (map (lambda (i) [i (+ 5 i)]) (range 5)))))
+  (graph 10 (concat (cycle-edges 5 0 1) (cycle-edges 5 5 2) (spokes 5))))
 
 (defun report (name g)
   (let ((poly (chromatic g)))
@@ -73,7 +76,5 @@
 (report "path P4" (path 4))
 (report "cycle C5" (cycle 5))
 (report "complete K4" (complete 4))
-(report "cube" (graph 8 (concat (map (lambda (i) [i (mod (inc i) 4)]) (range 4))
-                               (map (lambda (i) [(+ 4 i) (+ 4 (mod (inc i) 4))]) (range 4))
-                               (map (lambda (i) [i (+ 4 i)]) (range 4)))))
+(report "cube" (graph 8 (concat (cycle-edges 4 0 1) (cycle-edges 4 4 1) (spokes 4))))
 (report "Petersen" petersen)

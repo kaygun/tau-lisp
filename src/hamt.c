@@ -143,17 +143,14 @@ static V *edit(V *n, int d, uint64_t h, V *key, V *entry, int keep, int *change)
   return NULL;
 }
 
-static V *with_root(V *c, V *root, int n) {
-  V *r = mk(c->t);
-  r->vec.root = root;
-  r->vec.n = n;
-  return r;
-}
-
 static V *update(V *c, V *key, V *entry, int keep) {
   int change;
   V *root = edit(c->vec.root, 0, hash(key), key, entry, keep, &change);
-  return change == UNCHANGED ? c : with_root(c, root, c->vec.n + change);
+  if (change == UNCHANGED) return c;
+  V *r = mk(c->t);
+  r->vec.root = root;
+  r->vec.n = c->vec.n + change;
+  return r;
 }
 V *map_put(V *m, V *k, V *v) { return update(m, k, cons(k, v), 0); }
 V *set_add(V *s, V *x) { return update(s, x, cons(x, x), 1); }

@@ -12,7 +12,6 @@ static int compare(V *x, V *y);
 static int cmp_values(const void *a, const void *b) {
   return compare(*(V *const *)a, *(V *const *)b);
 }
-static int cmp_int(long x, long y) { return (x > y) - (x < y); }
 static int cmp_ptr(V *x, V *y) {
   uintptr_t a = (uintptr_t)x, b = (uintptr_t)y;
   return (a > b) - (a < b);
@@ -27,16 +26,16 @@ static V **sorted_keys(V *c) {
 }
 static int compare(V *x, V *y) {
   if (isnum(x) && isnum(y)) {
-    if (x->t == T_INT && y->t == T_INT) return cmp_int(x->i, y->i);
+    if (x->t == T_INT && y->t == T_INT) return cmp_long(x->i, y->i);
     int xnan = x->t == T_FLT && isnan(x->d), ynan = y->t == T_FLT && isnan(y->d);
     if (xnan || ynan) return xnan - ynan;  /* NaN sorts after every other number */
     int c = num_cmp(x, y);
-    return c ? c : cmp_int(x->t == T_FLT, y->t == T_FLT); /* ties: an int before a float */
+    return c ? c : cmp_long(x->t == T_FLT, y->t == T_FLT); /* ties: an int before a float */
   }
-  if (x->t != y->t) return (x->t > y->t) - (x->t < y->t);
+  if (x->t != y->t) return cmp_long(x->t, y->t);
   switch (x->t) {
-  case T_STR: return cmp_int(strcmp(x->str, y->str), 0);
-  case T_SYM: return cmp_int(strcmp(x->sym.name, y->sym.name), 0);
+  case T_STR: return cmp_long(strcmp(x->str, y->str), 0);
+  case T_SYM: return cmp_long(strcmp(x->sym.name, y->sym.name), 0);
   case T_CONS: {
     V *a = x, *b = y;
     while (iscons(a) && iscons(b)) {
@@ -53,11 +52,11 @@ static int compare(V *x, V *y) {
       int c = compare(x->vec.e[i], y->vec.e[i]);
       if (c) return c;
     }
-    return cmp_int(x->vec.n, y->vec.n);
+    return cmp_long(x->vec.n, y->vec.n);
   }
   case T_SET: case T_MAP: { /* sorted elements (map keys), then each key's values */
     long n = x->vec.n, m = y->vec.n;
-    if (!n || !m) return cmp_int(n, m);
+    if (!n || !m) return cmp_long(n, m);
     if (equal(x, y)) return 0;
     V **a = sorted_keys(x), **b = sorted_keys(y);
     for (long i = 0; i < n && i < m; i++) {
@@ -65,7 +64,7 @@ static int compare(V *x, V *y) {
       if (!c && x->t == T_MAP) c = compare(coll_get(x, a[i], NIL), coll_get(y, b[i], NIL));
       if (c) return c;
     }
-    return cmp_int(n, m);
+    return cmp_long(n, m);
   }
   case T_NIL: case T_TRUE: return 0;
   default: return cmp_ptr(x, y);
@@ -104,7 +103,7 @@ PRIM(p_sort) {
   if (n == 1) return cons(coll_next(&input), NIL);
   size_t bytes = sizeof(V *) * (size_t)n;
   V **e = GC_MALLOC(bytes), *head = NIL, **t = &head;
-  if (c->t == T_VEC) memcpy(e, c->vec.e, sizeof(V *) * (size_t)n);
+  if (c->t == T_VEC) memcpy(e, c->vec.e, bytes);
   else for (long i = 0; i < n; i++) e[i] = coll_next(&input);
   /* Custom comparators still receive the same calls in the same order. */
   if (less || !ordered(e, n)) msort(e, GC_MALLOC(bytes), n, less);

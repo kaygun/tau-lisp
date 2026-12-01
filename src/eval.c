@@ -248,12 +248,9 @@ tail:
 
   V *op = car(x), *a = cdr(x);
   switch (op->t == T_SYM ? op->sym.form : F_NONE) {
-  case F_QUOTE:
-    if (!iscons(a) || cdr(a) != NIL) die("quote: expected 1 argument");
-    return car(a);
-  case F_QQ:
-    if (!iscons(a) || cdr(a) != NIL) die("quasiquote: expected 1 argument");
-    return qq(car(a), env);
+  case F_QUOTE: case F_QQ:
+    if (!iscons(a) || cdr(a) != NIL) die("%s: expected 1 argument", op->sym.name);
+    return op->sym.form == F_QUOTE ? car(a) : qq(car(a), env);
   case F_IF:
     if (!iscons(a) || !iscons(cdr(a))) die("if: expected condition and then-branch");
     x = eval(car(a), env) != NIL ? car(cdr(a)) : iscons(cdr(cdr(a))) ? car(cdr(cdr(a))) : NIL;
@@ -264,13 +261,12 @@ tail:
     env = let_bindings(car(a), env);
     TAIL_BODY(cdr(a));
   case F_LAMBDA: case F_MACRO: { /* (lambda [name] params body...) */
-    if (!iscons(a)) die("%s: expected parameters", op->sym.name);
     V *name = NIL;
-    if (car(a)->t == T_SYM) {
+    if (iscons(a) && car(a)->t == T_SYM) {
       name = car(a);
       a = cdr(a);
-      if (!iscons(a)) die("%s: expected parameters", op->sym.name);
     }
+    if (!iscons(a)) die("%s: expected parameters", op->sym.name);
     return mkfn(op->sym.form == F_LAMBDA ? T_FN : T_MAC, name, car(a), cdr(a), env);
   }
   case F_DEF: { /* (def name expr) : top-level definition */

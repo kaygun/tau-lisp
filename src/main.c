@@ -5,17 +5,16 @@
 #include <string.h>
 #include <unistd.h>
 
-typedef struct { int interactive; } ReplCtx;
+static void prompt(void) { fputs("τ> ", stdout); fflush(stdout); }
 static void repl_result(tau_val *value, const char *error, void *ctx) {
-  ReplCtx *repl = ctx;
+  int interactive = *(int *)ctx;
   if (error) fprintf(stderr, "error: %s\n", error);
-  else if (repl->interactive) printf("%s\n", tau_to_text(value, true));
-  if (repl->interactive) { fputs("τ> ", stdout); fflush(stdout); }
+  else if (interactive) printf("%s\n", tau_to_text(value, true));
+  if (interactive) prompt();
 }
 static void repl(FILE *f, int interactive) {
-  ReplCtx ctx = {interactive};
-  if (interactive) { fputs("τ> ", stdout); fflush(stdout); }
-  tau_eval_stream(f, repl_result, &ctx);
+  if (interactive) prompt();
+  tau_eval_stream(f, repl_result, &interactive);
   if (interactive) putchar('\n');
 }
 

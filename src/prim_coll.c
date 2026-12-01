@@ -172,11 +172,7 @@ PRIM(p_position) {
   CollIter input = coll_iter(arg(&a, "%position"));
   long index = 0;
   for (V *x; (x = coll_next(&input)); index++) {
-    if (apply1(predicate, x) == NIL) continue;
-    V *match = coll(T_VEC, 2);
-    match->vec.e[0] = num(index);
-    match->vec.e[1] = x;
-    return match;
+    if (apply1(predicate, x) != NIL) return vec2(num(index), x);
   }
   if (input.list && input.list != NIL)
     die("car: %s is not a list", tname(input.list));
