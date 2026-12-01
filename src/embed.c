@@ -20,18 +20,9 @@ static void set_errorf(const char *fmt, ...) {
   last_error_val = NULL;
 }
 
-typedef struct { V *v; int readable; } TextCtx;
-static V *text_c(void *ctx) {
-  TextCtx *t = ctx;
-  return mkstr(text(t->v, t->readable));
-}
-
 static void set_error(V *err) {
-  V *s;
-  TextCtx t = {err, err->t != T_STR};
   last_error_val = err;
-  snprintf(last_error, sizeof last_error, "%s",
-           protect(text_c, &t, &s) ? s->str : "error value is nested too deeply to print");
+  snprintf(last_error, sizeof last_error, "%s", err->t == T_STR ? err->str : vstr(err));
 }
 
 static bool require_init(const char *who) {
@@ -362,9 +353,9 @@ const char *tau_string_value(const tau_val *v) {
 }
 const char *tau_to_text(tau_val *v, bool readable) {
   if (!v || !require_init(__func__)) return NULL;
-  TextCtx t = {v, readable};
-  V *s = run_protected(text_c, &t);
-  return s ? s->str : NULL;
+  const char *s = text(v, readable);
+  if (!s) set_error(mkstr(TOO_DEEP));
+  return s;
 }
 
 /* ---------- lists ---------- */

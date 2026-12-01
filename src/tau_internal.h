@@ -115,11 +115,14 @@ _Noreturn void raise_value(V *v);
 _Noreturn void vdie(const char *fmt, va_list ap);
 _Noreturn void die(const char *fmt, ...); /* raise a formatted message string */
 /* Every recursive walk of a value calls descend() at each collection, and
- * decrements value_depth when done with it; protect restores it after an error. */
+ * decrements value_depth when done with it, as NESTED does around e; protect
+ * restores it after an error. print counts levels itself, so as not to raise. */
+#define TOO_DEEP "maximum value nesting depth exceeded"
 static inline void descend(void) {
-  if (value_depth >= TAU_MAX_VALUE_DEPTH) die("maximum value nesting depth exceeded");
+  if (value_depth >= TAU_MAX_VALUE_DEPTH) die(TOO_DEEP);
   value_depth++;
 }
+#define NESTED(e) ({ descend(); __auto_type r_ = (e); value_depth--; r_; })
 /* Call fn(ctx), catching an error: 1 with the result in *r, or 0 with the
  * error in errval. */
 int protect(V *(*fn)(void *), void *ctx, V **r);
@@ -210,10 +213,9 @@ static inline size_t entry_slots(const V *c) {
 /* print.c */
 void print(V *x, FILE *f, int readable);
 FILE *open_buffer(char **buf, size_t *len); /* a memory stream, or an error */
-/* The text write(f, ctx) produces; the stream is released if it raises. */
-V *render(void (*write)(FILE *f, void *ctx), void *ctx);
-const char *text(V *x, int readable);                    /* printed text of one value */
-const char *vstr(V *x);                                  /* readable text of one value */
+V *close_buffer(FILE *f, char **buf);       /* its text, or NULL if print went too deep */
+const char *text(V *x, int readable);       /* printed text of one value, or NULL likewise */
+const char *vstr(V *x);                     /* readable text for messages; never NULL */
 V *join(V *values, int readable, const char *sep); /* printed elements of a collection */
 
 /* Raise an error unless s is open and, when binary is 0 or 1, of that kind. */

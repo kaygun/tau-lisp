@@ -61,8 +61,7 @@ PRIM(p_replace) { /* (%str-replace s old new): every occurrence of old */
   FILE *out = open_buffer(&buf, &len);
   for (const char *e; (e = strstr(s, old)); s = e + k) { fwrite(s, 1, (size_t)(e - s), out); fputs(new, out); }
   fputs(s, out);
-  fclose(out);
-  return take_str(buf);
+  return close_buffer(out, &buf);
 }
 
 PRIM(p_join) { /* (%str-join sep xs): the xs, printed as by str, with sep between */
@@ -155,48 +154,49 @@ PRIM(p_to_number) { /* an int or float, or nil if s is not a number */
  * (readably), ~d (an integer), ~f or ~,Nf (a float, N decimals), ~% (newline)
  * and ~~ (a tilde). Returns the string, or writes it to stream and returns nil. */
 enum { MAX_DECIMALS = 1100 }; /* every double is exact with 1074 */
-typedef struct { const char *control; V *args; } Format;
-static void write_format(FILE *out, void *ctx) {
-  const char *control = ((Format *)ctx)->control;
-  V *a = ((Format *)ctx)->args;
+PRIM(p_format) {
+  V *dest = arg(&a, "format");
+  V *ctl = dest->t == T_STREAM ? arg(&a, "format") : dest;
+  if (ctl->t != T_STR) die("format: expected a control string, got %s", tname(ctl));
+  const char *control = ctl->str;
+  char *buf;
+  size_t len;
+  FILE *out = open_buffer(&buf, &len);
+#define FAIL(...) do { fclose(out); free(buf); die(__VA_ARGS__); } while (0)
   for (const char *p = control; *p; p++) {
     if (*p != '~') { fputc(*p, out); continue; }
     long decimals = 6;
     if (p[1] == ',') {
       decimals = strtol(p + 2, (char **)&p, 10);
       if (decimals < 0 || decimals > MAX_DECIMALS)
-        die("format: the number of decimals must be from 0 to %d", MAX_DECIMALS);
+        FAIL("format: the number of decimals must be from 0 to %d", MAX_DECIMALS);
       p--;
     }
     switch (*++p) {
     case '%': fputc('\n', out); continue;
     case '~': fputc('~', out); continue;
-    case 0: die("format: control string ends with ~");
+    case 0: FAIL("format: control string ends with ~");
     }
-    if (!iscons(a)) die("format: too few arguments for \"%s\"", control);
+    if (!iscons(a)) FAIL("format: too few arguments for \"%s\"", control);
     V *x = arg(&a, "format");
     switch (*p) {
     case 'a': print(x, out, 0); break;
     case 's': print(x, out, 1); break;
     case 'd':
-      if (!isint(x)) die("format: ~d needs an integer, got %s", vstr(x));
+      if (!isint(x)) FAIL("format: ~d needs an integer, got %s", vstr(x));
       print(x, out, 0);
       break;
     case 'f':
-      if (!isnum(x)) die("format: ~f needs a number, got %s", vstr(x));
+      if (!isnum(x)) FAIL("format: ~f needs a number, got %s", vstr(x));
       fprintf(out, "%.*f", (int)decimals, num_dbl(x));
       break;
-    default: die("format: unknown directive ~%c", *p);
+    default: FAIL("format: unknown directive ~%c", *p);
     }
   }
-  if (iscons(a)) die("format: too many arguments for \"%s\"", control);
-}
-PRIM(p_format) {
-  V *dest = arg(&a, "format");
-  V *ctl = dest->t == T_STREAM ? arg(&a, "format") : dest;
-  if (ctl->t != T_STR) die("format: expected a control string, got %s", tname(ctl));
-  Format format = {ctl->str, a};
-  V *r = render(write_format, &format);
+  if (iscons(a)) FAIL("format: too many arguments for \"%s\"", control);
+#undef FAIL
+  V *r = close_buffer(out, &buf);
+  if (!r) die(TOO_DEEP);
   if (dest->t != T_STREAM) return r;
   write_text(dest, r->str, "format");
   return NIL;

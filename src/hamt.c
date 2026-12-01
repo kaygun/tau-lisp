@@ -45,12 +45,7 @@ int equal(V *a, V *b) {
   case T_BIG: return mpz_cmp(a->z, b->z) == 0;
   case T_FLT: return a->d == b->d;
   case T_STR: return !strcmp(a->str, b->str);
-  case T_CONS: case T_VEC: case T_SET: case T_MAP: {
-    descend();
-    int r = equal_items(a, b);
-    value_depth--;
-    return r;
-  }
+  case T_CONS: case T_VEC: case T_SET: case T_MAP: return NESTED(equal_items(a, b));
   default: return 0; /* compared by identity */
   }
 }
@@ -105,11 +100,7 @@ static uint64_t hash_in(V *x) {
 }
 
 static uint64_t hash(V *x) {
-  if (!iscoll(x)) return hash_in(x);
-  descend();
-  uint64_t r = hash_in(x);
-  value_depth--;
-  return r;
+  return iscoll(x) ? NESTED(hash_in(x)) : hash_in(x);
 }
 
 /* ---------- nodes ---------- */

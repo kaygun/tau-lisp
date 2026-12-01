@@ -36,9 +36,15 @@ static void printstr(const char *s, FILE *f) {
   fputc('"', f);
 }
 
+/* Set when print reaches the depth limit. It then prints nothing more, and
+ * close_buffer reports it: raising here would leak the stream. */
+static int too_deep;
+
 void print(V *x, FILE *f, int rd) {
   int nested = iscoll(x);
-  if (nested) descend();
+  if (nested && value_depth >= TAU_MAX_VALUE_DEPTH) too_deep = 1;
+  if (too_deep) return;
+  value_depth += nested;
   switch (x->t) {
   case T_NIL: fputs("nil", f); break;
   case T_TRUE: fputs("t", f); break;
@@ -77,7 +83,7 @@ void print(V *x, FILE *f, int rd) {
     else fputs("#<userdata>", f);
     break;
   }
-  if (nested) value_depth--;
+  value_depth -= nested;
 }
 
 void check_stream(V *s, const char *who, int binary) {
@@ -97,41 +103,42 @@ void write_text(V *s, const char *str, const char *who) {
 FILE *open_buffer(char **buf, size_t *len) {
   FILE *f = open_memstream(buf, len);
   if (!f) die("cannot open a memory stream");
+  too_deep = 0;
   return f;
 }
 
-typedef struct { void (*write)(FILE *, void *); FILE *f; void *ctx; } Render;
-static V *render_body(void *ctx) {
-  Render *r = ctx;
-  r->write(r->f, r->ctx);
-  return NIL;
-}
-V *render(void (*write)(FILE *, void *), void *ctx) {
-  char *buf;
-  size_t len;
-  V *ignored;
-  Render r = {write, open_buffer(&buf, &len), ctx};
-  int ok = protect(render_body, &r, &ignored);
-  fclose(r.f);
-  if (ok) return take_str(buf);
-  free(buf);
-  raise_value(errval);
+V *close_buffer(FILE *f, char **buf) {
+  fclose(f);
+  if (!too_deep) return take_str(*buf);
+  free(*buf);
+  return NULL;
 }
 
 /* Render a collection in its iteration order, without an intermediate list. */
-typedef struct { CollIter items; V *first; int readable; const char *sep; } Join;
-static void write_join(FILE *f, void *ctx) {
-  Join *j = ctx;
-  print(j->first, f, j->readable);
-  for (V *value; (value = coll_next(&j->items));) {
-    fputs(j->sep, f);
-    print(value, f, j->readable);
+static V *join_items(V *values, int readable, const char *sep) {
+  CollIter items = coll_iter(values);
+  V *value = coll_next(&items);
+  if (!value) return mkstr("");
+  char *buf;
+  size_t len;
+  FILE *f = open_buffer(&buf, &len);
+  print(value, f, readable);
+  while ((value = coll_next(&items))) {
+    fputs(sep, f);
+    print(value, f, readable);
   }
+  return close_buffer(f, &buf);
 }
 V *join(V *values, int readable, const char *sep) {
-  Join j = {coll_iter(values), NULL, readable, sep};
-  j.first = coll_next(&j.items);
-  return j.first ? render(write_join, &j) : mkstr("");
+  V *s = join_items(values, readable, sep);
+  if (!s) die(TOO_DEEP);
+  return s;
 }
-const char *text(V *x, int readable) { return join(cons(x, NIL), readable, "")->str; }
-const char *vstr(V *x) { return text(x, 1); }
+const char *text(V *x, int readable) {
+  V *s = join_items(cons(x, NIL), readable, "");
+  return s ? s->str : NULL;
+}
+const char *vstr(V *x) {
+  const char *s = text(x, 1);
+  return s ? s : "#<value nested too deeply>";
+}

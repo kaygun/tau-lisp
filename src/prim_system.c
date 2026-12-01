@@ -127,9 +127,8 @@ PRIM(p_regex_replace) { /* (replace pattern s new): every match, replaced by the
     }
   }
   fputs(s + offset, out);
-  fclose(out);
   regfree(&re);
-  return take_str(buf);
+  return close_buffer(out, &buf);
 }
 
 void init_prim_system(void) {

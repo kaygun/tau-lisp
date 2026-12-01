@@ -73,11 +73,7 @@ static int compare_in(V *x, V *y) {
   }
 }
 static int compare(V *x, V *y) {
-  if (!iscoll(x)) return compare_in(x, y);
-  descend();
-  int r = compare_in(x, y);
-  value_depth--;
-  return r;
+  return iscoll(x) ? NESTED(compare_in(x, y)) : compare_in(x, y);
 }
 PRIM(p_compare) { V *x = arg(&a, "compare"); return num(compare(x, arg(&a, "compare"))); }
 
