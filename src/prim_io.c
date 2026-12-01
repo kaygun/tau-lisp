@@ -238,8 +238,8 @@ PRIM(p_write) { /* (%io-write s string) on a text stream */
 }
 PRIM(p_write_bytes) { /* (%io-write-bytes s bytes) on a binary stream */
   V *s = stream_arg(&a, "write-bytes", 1), *v = arg(&a, "write-bytes");
-  for (V *l = seq(v); iscons(l); l = cdr(l)) {
-    V *b = car(l);
+  CollIter input = coll_iter(v);
+  for (V *b; (b = coll_next(&input));) {
     if (b->t != T_INT || b->i < 0 || b->i > 255) die("write-bytes: %s is not a byte (0-255)", vstr(b));
     if (fputc((int)b->i, s->io.f) == EOF) die("write-bytes: %s: %s", s->io.name, strerror(errno));
   }

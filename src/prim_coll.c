@@ -117,9 +117,9 @@ PRIM(p_map) { /* (map f coll ... [:type t]) : stops at the shortest */
   V *head = NIL, **tail = &head;
   CollIter input = coll_iter(first);
   if (!iscons(a)) {
-    if (first->t == T_VEC && out == T_VEC) {
-      V *r = coll(T_VEC, first->vec.n);
-      for (int i = 0; i < r->vec.n; i++) r->vec.e[i] = apply1(f, first->vec.e[i]);
+    if (out == T_VEC) {
+      V *r = coll(T_VEC, coll_vector_size(&input));
+      for (int i = 0; i < r->vec.n; i++) r->vec.e[i] = apply1(f, coll_next(&input));
       return r;
     }
     for (V *x; (x = coll_next(&input));) tail = push(tail, apply1(f, x));

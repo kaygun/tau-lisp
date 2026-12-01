@@ -109,10 +109,7 @@ static Env *let_bindings(V *bs, Env *env) {
 }
 
 static Env *enter_argv(V *f, V *const *argv, int argc) {
-  Env *env = f->fn.env;
-  V *p = f->fn.params;
-  for (int i = 0; i < argc; i++, p = cdr(p)) env = env_bind(car(p), argv[i], env);
-  return env;
+  return env_bind_argv(f->fn.params, argv, argc, f->fn.env);
 }
 
 /* Bind a function's name and parameters on top of the env it was created in. */

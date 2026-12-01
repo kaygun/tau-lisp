@@ -146,6 +146,7 @@ void defprim(const char *name, Prim f);
 V *coll(int t, int n);
 V *vec_suffix(V *v, int start); /* copy [start, length), with start in range */
 V *vec_push(V *v, V *x);
+V *vec_copy(V *c);              /* fresh vector in collection iteration order */
 V *seq(V *c);
 V *coll_get(V *c, V *k, V *dflt); /* (get c k dflt); also used to call collections */
 V *coll_conj(V *c, V *x);              /* list: prepend; vector: append; set/map: add */
@@ -159,6 +160,10 @@ typedef struct {
 } CollIter;
 
 CollIter coll_iter(V *c);
+static inline long coll_iter_size(const CollIter *it) {
+  return it->list ? list_length(it->list) : it->remaining;
+}
+int coll_vector_size(const CollIter *it);
 /* NULL means end of input. Tau nil is an ordinary element. */
 static inline V *coll_next(CollIter *it) {
   if (it->list) {
@@ -207,6 +212,7 @@ void init_modules(void);
 /* env.c */
 V *env_lookup(V *sym, Env *env);
 Env *env_bind(V *sym, V *value, Env *env);
+Env *env_bind_argv(V *params, V *const *argv, int argc, Env *env);
 int match_pattern(V *pat, V *value, Env **env);
 
 /* eval.c */

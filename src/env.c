@@ -20,6 +20,19 @@ Env *env_bind(V *s, V *val, Env *env) {
   return binding;
 }
 
+Env *env_bind_argv(V *params, V *const *argv, int argc, Env *env) {
+  if (!argc) return env;
+  /* The published head is the allocation base. Interior links are only
+   * followed during lookup and never become a closure's environment. */
+  Env *bound = GC_MALLOC((size_t)argc * sizeof(*bound));
+  for (int i = 0; i < argc; i++, params = cdr(params)) {
+    Env *binding = &bound[argc - 1 - i];
+    *binding = (Env){car(params), argv[i], env};
+    env = binding;
+  }
+  return bound;
+}
+
 /* ---------- pattern matching ----------
  * Patterns: _  sym  literal  :keyword  'quoted  (p ... & rest)  (p . rest)
  *           [p ... & rest]  {key p ...}

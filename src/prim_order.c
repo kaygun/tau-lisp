@@ -20,7 +20,7 @@ static int cmp_ptr(V *x, V *y) {
 /* the elements of a set, or the keys of a map, in compare's order */
 static V **sorted_keys(V *c) {
   size_t n = (size_t)c->vec.n, w = c->t == T_MAP ? 2 : 1;
-  V **e = entries(c), **k = GC_MALLOC(sizeof(V *) * n + 1);
+  V **e = entries(c), **k = GC_MALLOC(sizeof(V *) * n);
   for (size_t i = 0; i < n; i++) k[i] = e[w * i];
   qsort(k, n, sizeof(V *), cmp_values);
   return k;
@@ -56,8 +56,9 @@ static int compare(V *x, V *y) {
     return cmp_int(x->vec.n, y->vec.n);
   }
   case T_SET: case T_MAP: { /* sorted elements (map keys), then each key's values */
-    if (equal(x, y)) return 0;
     long n = x->vec.n, m = y->vec.n;
+    if (!n || !m) return cmp_int(n, m);
+    if (equal(x, y)) return 0;
     V **a = sorted_keys(x), **b = sorted_keys(y);
     for (long i = 0; i < n && i < m; i++) {
       int c = compare(a[i], b[i]);
@@ -89,15 +90,24 @@ static void msort(V **e, V **tmp, long n, V *less) {
   while (j < n) tmp[k++] = e[j++];
   memcpy(e, tmp, sizeof(V *) * (size_t)n);
 }
+static int ordered(V **e, long n) {
+  for (long i = 1; i < n; i++)
+    if (compare(e[i - 1], e[i]) > 0) return 0;
+  return 1;
+}
 PRIM(p_sort) {
   V *c = arg(&a, "sort");
   V *less = iscons(a) ? car(a) : NULL;
   CollIter input = coll_iter(c);
-  long n = input.list ? list_length(input.list) : input.remaining;
-  V **e = GC_MALLOC(sizeof(V *) * (2 * (size_t)n + 1)), *head = NIL, **t = &head;
+  long n = coll_iter_size(&input);
+  if (!n) return NIL;
+  if (n == 1) return cons(coll_next(&input), NIL);
+  size_t bytes = sizeof(V *) * (size_t)n;
+  V **e = GC_MALLOC(bytes), *head = NIL, **t = &head;
   if (c->t == T_VEC) memcpy(e, c->vec.e, sizeof(V *) * (size_t)n);
   else for (long i = 0; i < n; i++) e[i] = coll_next(&input);
-  msort(e, e + n, n, less);
+  /* Custom comparators still receive the same calls in the same order. */
+  if (less || !ordered(e, n)) msort(e, GC_MALLOC(bytes), n, less);
   for (long i = 0; i < n; i++) t = push(t, e[i]);
   return head;
 }

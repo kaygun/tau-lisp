@@ -25,8 +25,7 @@ PRIM(p_random_int) {
   return num(random_below(iarg(&a, "random-int"), "random-int"));
 }
 PRIM(p_random_shuffle) { /* Fisher-Yates, into a fresh vector */
-  V *c = arg(&a, "shuffle");
-  V *v = c->t == T_VEC ? vec_suffix(c, 0) : from_list(T_VEC, seq(c));
+  V *v = vec_copy(arg(&a, "shuffle"));
   for (int i = v->vec.n; i > 1; i--) {
     long j = random_below(i, "shuffle");
     V *tmp = v->vec.e[i - 1]; v->vec.e[i - 1] = v->vec.e[j]; v->vec.e[j] = tmp;

@@ -75,14 +75,14 @@ V *coll_conj(V *c, V *x) {
   }
   die("conj: %s is not a collection", tname(c));
 }
+static V *vec_from_iter(CollIter input) {
+  V *v = coll(T_VEC, coll_vector_size(&input));
+  for (int i = 0; i < v->vec.n; i++) v->vec.e[i] = coll_next(&input);
+  return v;
+}
+
 V *from_list(int t, V *list) {
-  if (t == T_VEC) {
-    long n = list_length(list);
-    if (n > INT_MAX) die("vector is too large");
-    V *v = coll(T_VEC, (int)n);
-    for (int i = 0; i < v->vec.n; i++, list = cdr(list)) v->vec.e[i] = car(list);
-    return v;
-  }
+  if (t == T_VEC) return vec_from_iter((CollIter){.list = list});
   if (t != T_SET && t != T_MAP) return list;
   V *r = coll(t, 0);
   for (; iscons(list); list = cdr(list)) r = coll_conj(r, car(list));
@@ -95,6 +95,17 @@ CollIter coll_iter(V *c) {
     return (CollIter){.items = entries(c), .remaining = c->vec.n, .pairs = c->t == T_MAP};
   default: die("seq: %s is not a collection", tname(c));
   }
+}
+
+int coll_vector_size(const CollIter *it) {
+  long n = coll_iter_size(it);
+  if (n > INT_MAX) die("vector is too large");
+  return (int)n;
+}
+
+V *vec_copy(V *c) {
+  if (c->t == T_VEC) return vec_suffix(c, 0);
+  return vec_from_iter(coll_iter(c));
 }
 
 /* Any collection as a list, preserving the tail when c is already a list. */
