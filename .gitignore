@@ -1,3 +1,4 @@
 tau
 build/
+/docs/tau-lisp.info
 tests/out.txt

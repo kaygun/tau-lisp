@@ -136,6 +136,23 @@ PRIM(p_from_bytes) {
   return mkstr(s);
 }
 
+/* Scan codec input until a byte falls outside [low, high] or is a delimiter. */
+PRIM(p_byte_span) {
+  V *input = arg(&a, "%byte-span");
+  long start = iarg(&a, "%byte-span");
+  long low = iarg(&a, "%byte-span"), high = iarg(&a, "%byte-span");
+  const char *delimiters = sarg(&a, "%byte-span");
+  if (input->t != T_VEC || start < 0 || start > input->vec.n)
+    die("%%byte-span: expected a vector and an index in range");
+  int i = (int)start;
+  for (; i < input->vec.n; i++) {
+    V *byte = input->vec.e[i];
+    if (byte->t != T_INT || byte->i < low || byte->i > high ||
+        strchr(delimiters, (unsigned char)byte->i)) break;
+  }
+  return num(i);
+}
+
 PRIM(p_to_number) { /* an int or float, or nil if s is not a number */
   V *v = parse_number(sarg(&a, "to-number"));
   return v ? v : NIL;
@@ -194,5 +211,6 @@ void init_prim_str(void) {
   defprim("%str-find", p_find); defprim("%str-starts-with?", p_starts_with);
   defprim("%str-ends-with?", p_ends_with); defprim("%str-substring", p_substring);
   defprim("%str-bytes", p_bytes); defprim("%str-from-bytes", p_from_bytes);
+  defprim("%byte-span", p_byte_span);
   defprim("%str-chars", p_chars); defprim("%str-to-number", p_to_number);
 }

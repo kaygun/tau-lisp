@@ -6,21 +6,22 @@
 
 (defun quoted (input start)
   (loop ((i (+ start 1)) (out nil))
-    (let ((b (get input i)))
+    (let ((end (data-reader/span input i 1 255 "\"")))
       (cond
-        ((not b) (csv-error input start "unterminated quoted field"))
-        ((not (= b 34)) (recur (+ i 1) (cons b out)))
-        ((= (get input (+ i 1)) 34) (recur (+ i 2) (cons 34 out)))
-        (else [(string/from-bytes (reverse out)) (+ i 1)])))))
+        ((= end (count input)) (csv-error input start "unterminated quoted field"))
+        ((= (get input (+ end 1)) 34)
+         (recur (+ end 2) (cons "\"" (data-reader/push-run input i end out))))
+        (else
+         [(if out (string/join "" (reverse (data-reader/push-run input i end out)))
+                  (string/from-bytes input i end))
+          (+ end 1)])))))
+
+(def unquoted-delimiters (string/from-bytes [34 44 10 13]))
 
 (defun unquoted (input start)
-  (loop ((i start))
-    (let ((b (get input i)))
-      (cond
-        ((or (not b) (contains? #{44 10 13} b))
-         [(string/from-bytes input start i) i])
-        ((= b 34) (csv-error input i "quote in an unquoted field"))
-        (else (recur (+ i 1)))))))
+  (let ((end (data-reader/span input start 1 255 unquoted-delimiters)))
+    (when (= (get input end) 34) (csv-error input end "quote in an unquoted field"))
+    [(string/from-bytes input start end) end]))
 
 (defun row (input start)
   (loop ((i start) (fields []))
@@ -34,19 +35,22 @@
         ((and (= b 13) (= (get input (+ end 1)) 10)) [out (+ end 2)])
         (else (csv-error input end "expected comma, line ending, or end of input"))))))
 
-(defun parse (source)
-  (let ((input (string/bytes source)) (end (count input)))
-    (loop ((i 0) (rows []))
-      (if (= i end) rows
-          (let (([fields next] (row input i)))
-            (recur next (conj rows fields)))))))
-
 (defun row-map (input offset headers fields)
-  (unless (= (count headers) (count fields))
-    (csv-error input offset "row width does not match the header"))
-  (loop ((i 0) (out {}))
-    (if (= i (count headers)) out
-        (recur (+ i 1) (assoc out (get headers i) (get fields i))))))
+  (let ((width (count headers)))
+    (unless (= width (count fields))
+      (csv-error input offset "row width does not match the header"))
+    (loop ((i 0) (out {}))
+      (if (= i width) out
+          (recur (+ i 1) (assoc out (get headers i) (get fields i)))))))
+
+(defun rows (input start headers)
+  (let ((end (count input)))
+    (loop ((i start) (out []))
+      (if (= i end) out
+          (let (([fields next] (row input i)))
+            (recur next (conj out (if headers (row-map input i headers fields) fields))))))))
+
+(defun parse (source) (rows (string/bytes source) 0 nil))
 
 (defun parse-maps (source)
   (let ((input (string/bytes source)) (end (count input)))
@@ -54,7 +58,4 @@
         (let (([headers start] (row input 0)))
           (unless (= (count headers) (count (into #{} headers)))
             (csv-error input 0 "duplicate header"))
-          (loop ((i start) (rows []))
-            (if (= i end) rows
-                (let (([fields next] (row input i)))
-                  (recur next (conj rows (row-map input i headers fields))))))))))
+          (rows input start headers)))))

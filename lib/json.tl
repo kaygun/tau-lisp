@@ -66,19 +66,15 @@
   ; Quoting, escaping and controls are handled by the caller. Validate UTF-8
   ; here so both the reader and writer can copy the whole ordinary run at once.
   (loop ((i start))
-    (let ((b (get input i)))
-      (cond ((or (not b) (< b 32) (= b 34) (= b 92)) i)
-            ((< b 128) (recur (+ i 1)))
-            (else (recur (utf8-end input i)))))))
-
-(defun push-run (input start end parts)
-  (if (= start end) parts (cons (string/from-bytes input start end) parts)))
+    (let ((end (data-reader/span input i 32 127 "\"\\"))
+          (b (get input end)))
+      (if (and b (>= b 128)) (recur (utf8-end input end)) end))))
 
 (defun read-string (input start)
   (loop ((i (+ start 1)) (out nil))
     (let ((end (string-run-end input i))
           (b (get input end))
-          (parts (push-run input i end out)))
+          (parts (data-reader/push-run input i end out)))
       (cond
         ((not b) (json-error input end "unterminated string"))
         ((= b 34) [(string/join "" (reverse parts)) (+ end 1)])
@@ -95,9 +91,9 @@
 (defun digit? (b) (and b (<= 48 b 57)))
 
 (defun digits (input start)
-  (unless (digit? (get input start)) (json-error input start "expected digit"))
-  (loop ((i (+ start 1)))
-    (if (digit? (get input i)) (recur (+ i 1)) i)))
+  (let ((end (data-reader/span input start 48 57 "")))
+    (when (= end start) (json-error input start "expected digit"))
+    end))
 
 (defun finite? (number)
   ; Finite IEEE doubles subtract from themselves to zero.
@@ -175,7 +171,7 @@
     (loop ((i 0) (parts (cons "\"" out)))
       (let ((end (string-run-end input i))
             (b (get input end))
-            (out (push-run input i end parts)))
+            (out (data-reader/push-run input i end parts)))
         (if (not b) (cons "\"" out)
             (let ((escape (get escape-text b)))
               (recur (+ end 1)

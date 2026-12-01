@@ -62,9 +62,10 @@ CSTRING = sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/'
 MODULES = $(filter-out lib/core.tl,$(wildcard lib/*.tl))
 build/embed.o: build/core.inc
 build/module.o: build/stdlib.inc
-build/core.inc: lib/core.tl | build
+build/core.inc: lib/core.tl Makefile | build
 	$(CSTRING) $< > $@
-build/stdlib.inc: $(MODULES) | build
+# The directory timestamp also changes when a module is added or removed.
+build/stdlib.inc: $(MODULES) $(CURDIR)/lib Makefile | build
 	for f in $(MODULES); do printf '{"%s",\n' "$$(basename $$f .tl)"; $(CSTRING) $$f; printf '},\n'; done > $@
 
 build:

@@ -1,5 +1,11 @@
 ; Shared byte cursor helpers for text codecs. Positions are zero-based byte
 ; offsets internally and one-based byte columns in error messages.
+(import string)
+
+(def span %byte-span)
+
+(defun push-run (input start end parts)
+  (if (= start end) parts (cons (string/from-bytes input start end) parts)))
 
 (defun fail (kind input position message)
   (loop ((i 0) (line 1) (column 1))
