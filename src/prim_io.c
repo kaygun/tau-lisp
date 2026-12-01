@@ -62,11 +62,7 @@ enum { ANY_OPEN = -1, ANY = -2 };
 static V *stream_arg(V **a, const char *who, int kind) {
   V *s = arg(a, who);
   if (s->t != T_STREAM) die("%s: expected a stream, got %s", who, tname(s));
-  if (kind == ANY) return s;
-  if (!s->io.f) die("%s: stream %s is closed", who, s->io.name);
-  if (kind >= 0 && s->io.binary != kind)
-    die("%s: %s is a %s stream; use %s", who, s->io.name, s->io.binary ? "binary" : "text",
-        s->io.binary ? "read and write-bytes" : "read-line, read-lines, read-all and write");
+  if (kind != ANY) check_stream(s, who, kind);
   return s;
 }
 
@@ -182,18 +178,30 @@ PRIM(p_close) { /* closing again returns the same status */
   return num(status);
 }
 
-/* up to limit bytes from f (all of the rest if limit is negative), as a fresh
+/* A failed read is an error, not the end of the stream. */
+static void check_read(V *s, const char *who, int err) {
+  if (!ferror(s->io.f)) return;
+  clearerr(s->io.f);
+  die("%s: %s: %s", who, s->io.name, strerror(err));
+}
+
+/* up to limit bytes from stream s (all of the rest if limit is negative), as a fresh
  * malloc'd buffer; the buffer grows with what is read, not with limit */
-static char *slurp(FILE *f, long limit, size_t *len) {
+static char *slurp(V *s, const char *who, long limit, size_t *len) {
   char *buf, chunk[4096];
   FILE *out = open_buffer(&buf, len);
   for (size_t total = 0, n;; total += n) {
     size_t want = sizeof chunk;
     if (limit >= 0 && (size_t)limit - total < want) want = (size_t)limit - total;
-    if (want == 0 || (n = fread(chunk, 1, want, f)) == 0) break;
+    if (want == 0 || (n = fread(chunk, 1, want, s->io.f)) == 0) break;
     fwrite(chunk, 1, n, out);
   }
+  int err = errno;
   fclose(out);
+  if (ferror(s->io.f)) {
+    free(buf);
+    check_read(s, who, err);
+  }
   return buf;
 }
 
@@ -202,20 +210,25 @@ PRIM(p_read_line) { /* the next line without its newline, or nil at the end */
   char *line = NULL;
   size_t cap = 0;
   ssize_t n = getline(&line, &cap, s->io.f);
-  if (n < 0) { free(line); return NIL; }
+  if (n < 0) {
+    int err = errno;
+    free(line);
+    check_read(s, "read-line", err);
+    return NIL;
+  }
   if (n > 0 && line[n - 1] == '\n') line[--n] = 0;
   return take_str(line);
 }
 PRIM(p_read_all) { /* the rest of a text stream as one string */
   size_t len;
-  return take_str(slurp(stream_arg(&a, "read-all", 0)->io.f, -1, &len));
+  return take_str(slurp(stream_arg(&a, "read-all", 0), "read-all", -1, &len));
 }
 PRIM(p_read_text) { /* exactly n bytes from a text stream */
   V *s = stream_arg(&a, "read-text", 0);
   long want = iarg(&a, "read-text");
   if (want < 0) die("read-text: byte count must be non-negative");
   size_t len;
-  char *buf = slurp(s->io.f, want, &len);
+  char *buf = slurp(s, "read-text", want, &len);
   if (len != (size_t)want || memchr(buf, 0, len)) {
     free(buf);
     die("read-text: short read or embedded NUL from %s", s->io.name);
@@ -228,7 +241,7 @@ PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or
   if (iscons(a) && (want = iarg(&a, "read")) < 0) die("read: byte count must be non-negative, got %ld", want);
   if (want > INT_MAX) die("read: %ld bytes are more than a vector can hold", want);
   size_t len;
-  unsigned char *buf = (unsigned char *)slurp(s->io.f, want, &len);
+  unsigned char *buf = (unsigned char *)slurp(s, "read", want, &len);
   if (len > INT_MAX) { free(buf); die("read: the stream holds more bytes than a vector can"); }
   V *v = len || want == 0 ? vec_from_bytes(buf, (int)len) : NIL;
   free(buf);
@@ -236,7 +249,7 @@ PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or
 }
 PRIM(p_write) { /* (%io-write s string) on a text stream */
   V *s = stream_arg(&a, "write", 0);
-  if (fputs(sarg(&a, "write"), s->io.f) < 0) die("write: %s: %s", s->io.name, strerror(errno));
+  write_text(s, sarg(&a, "write"), "write");
   return NIL;
 }
 PRIM(p_write_bytes) { /* (%io-write-bytes s bytes) on a binary stream */

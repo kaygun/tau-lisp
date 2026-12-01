@@ -757,7 +757,7 @@ The argument printed readably, as by @code{print} (strings quoted).
 @item ~d
 An integer.
 @item ~f, ~,Nf
-A number as a float, with 6 or @code{N} decimals.
+A number as a float, with 6 or @code{N} decimals (at most 1100).
 @item ~%, ~~
 A newline, a tilde.
 @end table
@@ -842,7 +842,8 @@ Bind every name @code{m} defines.
 @end table
 
 Imported names are bound to the values at import time. A module is loaded
-once, however often it is imported.
+once, however often it is imported. If loading it raises an error, it doesn't
+count as loaded, and the next import tries again.
 
 @node Finding modules
 @section Finding modules
@@ -1322,7 +1323,7 @@ tau-lisp too, and call C primitives for system operations.
 
 The Makefile turns @file{lib/core.tl} into @file{build/core.inc}, and every
 other @file{lib/*.tl} into an entry of @file{build/stdlib.inc}, as C string
-literals that @file{embed.c} includes. The core library is evaluated at
+literals that @file{embed.c} and @file{module.c} include. The core library is evaluated at
 startup and then rebased as the module @code{core}; the other modules are
 loaded when imported. Adding a file to @file{lib/} adds a built-in module.
 
@@ -1387,7 +1388,8 @@ calls run in constant stack space. @code{recur} re-enters the current function
 the same way; a @code{recur} that reaches anything other than a tail position
 comes back as a @code{T_RECUR} value and is reported as an error.
 @item
-@strong{Macros} displace their call: the expansion is written over the
+@strong{Macros} displace their call: a copy of the expansion (which may be
+data that the program still holds) is written over the
 calling form, so a call site expands once. @code{eval} of a quoted form
 works on a copy (@code{eval_copy}), so data the program holds is never
 changed.
@@ -1408,7 +1410,7 @@ runs after the error is caught, can.
 @item tau.h
 Public C/C++ embedding API.
 @item tau_internal.h
-Internal value type and @code{tau__*}-namespaced declarations.
+Internal value type and declarations.
 @item value.c
 Objects, numbers, symbols, primitive registration.
 @item collection.c
@@ -1417,7 +1419,7 @@ Persistent vectors, generic collection operations, shared traversal.
 Raised values, protected calls, and cleanup shared by @code{try} and
 @code{%unwind-protect}.
 @item hamt.c
-Hash tries for maps and sets, value hashing.
+Structural equality, value hashing, hash tries for maps and sets.
 @item print.c
 Printer.
 @item read.c
@@ -1456,8 +1458,13 @@ before evaluating the generated @file{core.inc}. Tau's @code{import}
 implementation in @file{lib/core.tl} handles naming and caching, and calls
 @file{module.c} to read built-in sources from @file{stdlib.inc} or find
 files. The reader and evaluator share the value and collection
-implementation. @file{value.c} and @file{hamt.c} depend on each other because
-structural equality looks up trie entries and trie lookups compare keys.
+implementation. Structural equality and hashing are together in @file{hamt.c}: they must
+agree, equality of sets and maps looks up trie entries, and trie lookups
+compare keys. The C files have no circular dependencies.
+
+Operations that recurse through nested values (equality, hashing, ordering,
+printing, and copying code) share one depth limit,
+@code{TAU_MAX_VALUE_DEPTH}, and raise an error beyond it.
 
 @code{seq}, the higher-order collection primitives, and sorting share
 traversal. They read lists and vectors directly and traverse sets and maps in

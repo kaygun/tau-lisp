@@ -1,8 +1,8 @@
 ; Error unit tests: the messages the reader, the evaluator and format raise.
 ; Loaded by tests/unit.tl. Reader input goes through a scratch file in build/.
-(import (deftest check check-error :from test) (spit :from io))
+(import (deftest check check-error :from test) (spit :from io)
+        (message :from unit.support))
 
-(defun message (thunk) (try (thunk) nil (catch e e)))     ; the error raised, or nil
 (defun read-text (text)                                  ; the forms in text, or the error
   (spit "build/reader-unit.tl" text)
   (try (read-file "build/reader-unit.tl") (catch e e)))
@@ -81,6 +81,8 @@
   (check (= (message (lambda () (format "~a" 1 2))) "format: too many arguments for \"~a\""))
   (check (= (message (lambda () (format "~d" 1.5))) "format: ~d needs an integer, got 1.5"))
   (check (= (message (lambda () (format "~f" "x"))) "format: ~f needs a number, got \"x\""))
+  (check (= (message (lambda () (format "~,99999999999f" 1)))
+            "format: the number of decimals must be from 0 to 1100"))
   (check (= (message (lambda () (format "~" 1))) "format: control string ends with ~")))
 
 (deftest raised-values
@@ -118,6 +120,27 @@
   (check (= (log-finally (lambda (log) (try (error "a") (catch _ (error "b")) (finally (%box-set! log [:fin])))))
             ["b" [:fin]])))
 
+(deftest failed-imports-are-retried
+  (spit "build/broken-unit.tl" "(def a 1) (error \"boom\")")
+  (let ((load (lambda () (eval '(import build.broken-unit)))))
+    (check (= [(message load) (message load)] ["boom" "boom"]))
+    (spit "build/broken-unit.tl" "(def a 1)")
+    (check (= (message load) nil)))
+  (check (= (eval 'build.broken-unit/a) 1)))
+
+(deftest long-and-dotted-module-code
+  (spit "build/long-unit.tl" "(def xs (list " (apply str (map (lambda (i) (str i " ")) (range 3000))) "))"
+        "(defun tail (x . more) more)")
+  (eval '(import build.long-unit))
+  (check (= (count (eval 'build.long-unit/xs)) 3000))
+  (check (= (eval '(build.long-unit/tail 1 2 3)) '(2 3))))
+
+(deftest macros-keep-program-data
+  (let ((form (list 'list (list 'when t 5)))
+        (expand (eval (list 'macro () (list 'quote form)))))
+    (check (= (eval (list expand)) '(5)))
+    (check (= form '(list (when t 5))))))
+
 (deftest recur-outside-tail-position
   (map (lambda (form)
          (check (= (eval-error (list (list 'lambda '(n) form) 1))
@@ -126,7 +149,7 @@
          {:a (recur 0)} (match (recur 0) (_ 1)) (match 1 (_ :when (recur 0) 1))
          `(a ,(recur 0)) `(a ,@(recur 0)) ((recur 0)) (+ _ (recur 0))
          (try 1 (finally (recur 0)))))
-  (check (= (try ((lambda (n) (if (= n 0) :reentered (eval '(recur 0)))) 1) (catch e e))
+  (check (= (eval-error '((lambda (n) (if (= n 0) :reentered (eval '(recur 0)))) 1))
             "recur used outside a function or loop")))
 
 (deftest deep-and-large-values
@@ -135,13 +158,11 @@
         (limit "maximum value nesting depth exceeded"))
     (check (= (count (str (nest 9999))) 20001))
     (check (= (nest 9999) (nest 9999)))
-    (check (= (map message [(lambda () (str deep)) (lambda () (format "~a" deep))
-                            (lambda () (= deep (nest 20000)))
-                            (lambda () (compare deep (nest 20000)))
-                            (lambda () (conj #{} deep)) (lambda () (hash-map deep 1))
-                            (lambda () (eval (foldl (lambda (v _) (list 'quote v)) 1 (range 20000))))]
-                   :type :list)
-              (list limit limit limit limit limit limit limit)))
+    (map (lambda (thunk) (check (= (message thunk) limit)))
+         [(lambda () (str deep)) (lambda () (format "~a" deep))
+          (lambda () (= deep (nest 20000))) (lambda () (compare deep (nest 20000)))
+          (lambda () (conj #{} deep)) (lambda () (hash-map deep 1))
+          (lambda () (eval (foldl (lambda (v _) (list 'quote v)) 1 (range 20000))))])
     (check (= (str (nest 2)) "[[nil]]")))  ; the depth count recovers after an error
   (check (= (count (eval (cons 'list (range 100000)))) 100000))
   (check-error (pow 2 1000000000000000000))

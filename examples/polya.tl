@@ -33,10 +33,14 @@
 (defun necklace-formula (n k)
   (/ (sum (map (lambda (d) (* (totient d) (pow k (quot n d)))) (divisors n))) n))
 
+; The colourings for n = 1..last, where (family n) is the group for n beads.
+(defun counts (family k last)
+  (map (lambda (n) (colourings (family n) k)) (range 1 (inc last))))
+
 (println "cycle index of D6:" (cycle-index (dihedral-group 6)))
-(println "2-colour necklaces, n = 1..12:" (map (lambda (n) (colourings (cyclic-group n) 2)) (range 1 13)))
-(println "2-colour bracelets, n = 1..12:" (map (lambda (n) (colourings (dihedral-group n) 2)) (range 1 13)))
-(println "3-colour necklaces, n = 1..8: " (map (lambda (n) (colourings (cyclic-group n) 3)) (range 1 9)))
+(println "2-colour necklaces, n = 1..12:" (counts cyclic-group 2 12))
+(println "2-colour bracelets, n = 1..12:" (counts dihedral-group 2 12))
+(println "3-colour necklaces, n = 1..8: " (counts cyclic-group 3 8))
 (println "formula agrees:"
          (every? (lambda ([n k]) (= (colourings (cyclic-group n) k) (necklace-formula n k)))
                  (mapcat (lambda (n) (map (lambda (k) [n k]) (range 1 5))) (range 1 13))))

@@ -154,14 +154,20 @@ PRIM(p_to_number) { /* an int or float, or nil if s is not a number */
 /* (format [stream] control arg ...) with directives ~a (as by str), ~s
  * (readably), ~d (an integer), ~f or ~,Nf (a float, N decimals), ~% (newline)
  * and ~~ (a tilde). Returns the string, or writes it to stream and returns nil. */
+enum { MAX_DECIMALS = 1100 }; /* every double is exact with 1074 */
 typedef struct { const char *control; V *args; } Format;
 static void write_format(FILE *out, void *ctx) {
   const char *control = ((Format *)ctx)->control;
   V *a = ((Format *)ctx)->args;
   for (const char *p = control; *p; p++) {
     if (*p != '~') { fputc(*p, out); continue; }
-    int decimals = -1;
-    if (p[1] == ',') { decimals = (int)strtol(p + 2, (char **)&p, 10); p--; }
+    long decimals = 6;
+    if (p[1] == ',') {
+      decimals = strtol(p + 2, (char **)&p, 10);
+      if (decimals < 0 || decimals > MAX_DECIMALS)
+        die("format: the number of decimals must be from 0 to %d", MAX_DECIMALS);
+      p--;
+    }
     switch (*++p) {
     case '%': fputc('\n', out); continue;
     case '~': fputc('~', out); continue;
@@ -178,7 +184,7 @@ static void write_format(FILE *out, void *ctx) {
       break;
     case 'f':
       if (!isnum(x)) die("format: ~f needs a number, got %s", vstr(x));
-      fprintf(out, "%.*f", decimals < 0 ? 6 : decimals, num_dbl(x));
+      fprintf(out, "%.*f", (int)decimals, num_dbl(x));
       break;
     default: die("format: unknown directive ~%c", *p);
     }
@@ -192,8 +198,7 @@ PRIM(p_format) {
   Format format = {ctl->str, a};
   V *r = render(write_format, &format);
   if (dest->t != T_STREAM) return r;
-  if (!dest->io.f) die("format: stream %s is closed", dest->io.name);
-  fputs(r->str, dest->io.f);
+  write_text(dest, r->str, "format");
   return NIL;
 }
 

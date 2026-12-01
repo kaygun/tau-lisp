@@ -38,20 +38,22 @@ static V *rebuild(V *x, V *(*f)(V *, Env *), Env *env) {
 
 /* ---------- quasiquote ---------- */
 static V *qq(V *x, Env *env);
+static V *unquote(V *x, Env *env) { /* x is (unquote e) or (unquote-splicing e) */
+  if (!iscons(cdr(x))) die("%s: expected 1 argument", car(x)->sym.name);
+  return eval_value(car(cdr(x)), env);
+}
 static V *qqlist(V *x, Env *env) { /* returns a list, honoring ,@ */
   if (!iscons(x)) return qq(x, env);
   V *head = NIL, **tail = &head;
   for (; iscons(x); x = cdr(x)) {
-    if (car(x) == S_unq) {
-      if (!iscons(cdr(x))) die("unquote: expected 1 argument");
-      *tail = eval_value(car(cdr(x)), env);
+    if (car(x) == S_unq) { /* `(a . ,b) */
+      *tail = unquote(x, env);
       return head;
-    } /* `(a . ,b) */
+    }
     V *e = car(x);
-    if (iscons(e) && car(e) == S_unqs) {
-      if (!iscons(cdr(e))) die("unquote-splicing: expected 1 argument");
-      for (V *s = seq(eval_value(car(cdr(e)), env)); iscons(s); s = cdr(s)) tail = push(tail, car(s));
-    } else
+    if (iscons(e) && car(e) == S_unqs)
+      for (V *s = seq(unquote(e, env)); iscons(s); s = cdr(s)) tail = push(tail, car(s));
+    else
       tail = push(tail, qq(e, env));
   }
   *tail = qq(x, env);
@@ -232,6 +234,8 @@ static V *try_cleanup(void *ctx) {
   return no_recur(eval_body(t->cleanup, t->env));
 }
 
+static V *copy_code(V *x, Env *unused);
+
 /* ---------- eval ---------- */
 static V *eval_inner(V *x, Env *env) {
   /* The function whose body this invocation is running (in tail position):
@@ -322,10 +326,12 @@ tail:
   V *f = eval_value(op, env);
   if (f->t == T_MAC) {
     /* Expand with unevaluated args, then evaluate. The expansion replaces the
-     * call in the code ("displacing" macros), so each call site expands once. */
+     * call in the code ("displacing" macros), so each call site expands once.
+     * It is copied first: a macro may return data that the program holds, and
+     * expanding the macro calls inside it must not change that data. */
     Env *menv = f->fn.env;
     if (!match_pattern(f->fn.params, a, &menv)) die("bad macro call to %s", name_of(f->fn.name));
-    V *y = no_recur(eval_body(f->fn.body, menv));
+    V *y = copy_code(no_recur(eval_body(f->fn.body, menv)), NULL);
     if (!iscons(y)) y = list2(S_do, y);
     car(x) = car(y);
     cdr(x) = cdr(y);

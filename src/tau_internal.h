@@ -216,6 +216,10 @@ const char *text(V *x, int readable);                    /* printed text of one 
 const char *vstr(V *x);                                  /* readable text of one value */
 V *join(V *values, int readable, const char *sep); /* printed elements of a collection */
 
+/* Raise an error unless s is open and, when binary is 0 or 1, of that kind. */
+void check_stream(V *s, const char *who, int binary);
+void write_text(V *s, const char *str, const char *who); /* to an open text stream */
+
 /* read.c */
 typedef struct { FILE *f; int line; int depth; } Rd;
 extern V *eof_marker;

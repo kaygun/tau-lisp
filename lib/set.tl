@@ -4,7 +4,7 @@
 ; Arguments may be any collections; results are sets. (Sets themselves are
 ; the core literal #{...}, built with hash-set or (into #{} coll).)
 
-(import (every? %group-into :from seq))
+(import (every? :from seq))
 
 (defun %as-set (c) (if (set? c) c (into #{} c)))
 
@@ -40,7 +40,7 @@
     (%subsets (seq s) k (count s))))
 (defun %subsets (xs k n)                       ; n is the length of the list xs
   (cond ((= k 0) #{#{}})
-        ((< n k) #{})
+        ((or (< k 0) (< n k)) #{})
         (else (into (map (conj _ (car xs)) (%subsets (cdr xs) (dec k) (dec n)))   ; with (car xs)
                     (%subsets (cdr xs) k (dec n))))))                             ; without it
 

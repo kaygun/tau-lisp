@@ -73,8 +73,8 @@ V *parse_number(const char *s) {
   char *end;
   errno = 0;
   long i = strtol(s, &end, 10);
-  if (!*end && errno != ERANGE) return num(i);
   if (!*end) {
+    if (errno != ERANGE) return num(i);
     const char *p = s;
     while (isspace((unsigned char)*p)) p++;
     mpz_t z;

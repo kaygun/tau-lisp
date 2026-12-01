@@ -23,7 +23,7 @@ static void set_errorf(const char *fmt, ...) {
 typedef struct { V *v; int readable; } TextCtx;
 static V *text_c(void *ctx) {
   TextCtx *t = ctx;
-  return join(cons(t->v, NIL), t->readable, "");
+  return mkstr(text(t->v, t->readable));
 }
 
 static void set_error(V *err) {
@@ -54,8 +54,6 @@ static int read_string_forms(const char *src, V **forms) {
   return 1;
 }
 
-static V *eval_form(void *form) { return eval_copy(form); }
-
 /* One reader/evaluator step for both whole streams and the recoverable REPL. */
 static V *eval_next(void *ctx) {
   V *form = read1(ctx);
@@ -74,7 +72,7 @@ static V *run_forms(void *ctx) {
 /* Evaluate each of a list of forms (unchanged: each runs as a copy). */
 static V *run_form_list(void *forms) {
   V *last = NIL;
-  for (V *l = forms; iscons(l); l = cdr(l)) last = eval_form(car(l));
+  for (V *l = forms; iscons(l); l = cdr(l)) last = eval_copy(car(l));
   return last;
 }
 
@@ -208,6 +206,7 @@ tau_val *tau_read(const char *src) {
   return read_string_forms(src, &forms) ? cons(S_do, forms) : NULL;
 }
 
+static V *eval_form(void *form) { return eval_copy(form); }
 tau_val *tau_eval(tau_val *form) {
   if (!require_init(__func__)) return NULL;
   if (!form) { set_errorf("tau_eval: form is NULL"); return NULL; }

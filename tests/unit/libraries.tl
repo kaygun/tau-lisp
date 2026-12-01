@@ -177,5 +177,12 @@
   (check (= [(math/prime? 3215031751) (math/prime? 9223372036854775783) (math/prime? 561)]
             [nil t nil])))
 
+(deftest mixed-order-and-edge-cases
+  (let ((big (pow 2 70)) (sorted (list (- big) 0 1.5 big "a" [1])))
+    (check (= (seq/sort (reverse sorted)) sorted))
+    (check (= [(compare "a" big) (compare (- big) "a")] [1 -1])))
+  (check (= (eval '(do (import set) (set/subsets #{1} -1))) #{}))
+  (check (= (str (- (/ 0.0 0))) "nan")))
+
 (deftest mapcat-on-sets
   (check (= (seq/mapcat (lambda (_) [1]) #{1 2 3}) '(1 1 1))))

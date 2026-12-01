@@ -24,6 +24,8 @@ static V **sorted_keys(V *c) {
   qsort(k, n, sizeof(V *), cmp_values);
   return k;
 }
+/* Both kinds of integer have one place in the order of types. */
+static int type_rank(V *x) { return x->t == T_BIG ? T_INT : x->t; }
 static int compare_in(V *x, V *y) {
   if (isnum(x) && isnum(y)) {
     if (x->t == T_INT && y->t == T_INT) return cmp_long(x->i, y->i);
@@ -32,7 +34,7 @@ static int compare_in(V *x, V *y) {
     int c = num_cmp(x, y);
     return c ? c : cmp_long(x->t == T_FLT, y->t == T_FLT); /* ties: an int before a float */
   }
-  if (x->t != y->t) return cmp_long(x->t, y->t);
+  if (x->t != y->t) return cmp_long(type_rank(x), type_rank(y));
   switch (x->t) {
   case T_STR: return cmp_long(strcmp(x->str, y->str), 0);
   case T_SYM: return cmp_long(strcmp(x->sym.name, y->sym.name), 0);

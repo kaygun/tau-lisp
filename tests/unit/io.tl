@@ -1,8 +1,8 @@
 ; io unit tests: the stream primitives in prim_io.c, especially their errors.
 ; Loaded by tests/unit.tl. Scratch files go in build/.
-(import (deftest check check-error :from test) io (starts-with? :from string))
+(import (deftest check check-error :from test) io (starts-with? :from string)
+        (message :from unit.support))
 
-(defun message (thunk) (try (thunk) nil (catch e e)))     ; the error raised, or nil
 (def scratch "build/io-unit.txt")
 (def scratch-bin "build/io-unit.bin")
 
@@ -75,6 +75,15 @@
   (io/with-open ((s scratch)) (check-error (io/write s "x"))) ; not open for writing
   (io/with-open ((s scratch :write)) (io/write s 5 :k nil))   ; write prints any value, as str does
   (check (= (io/slurp scratch) "5:knil")))
+
+(deftest io-read-failures-and-format
+  (io/with-open ((s "build"))                                 ; a directory opens but cannot be read
+    (check (= (message (lambda () (io/read-line s))) "read-line: build: Is a directory"))
+    (check (= (message (lambda () (io/read-all s))) "read-all: build: Is a directory")))
+  (check (= (message (lambda () (read-file "build"))) "cannot read source: Is a directory"))
+  (io/spit scratch "x")
+  (io/with-open ((s scratch)) (check-error (format s "x")))
+  (io/with-open ((s scratch-bin :write :binary)) (check-error (format s "x"))))
 
 (deftest io-full-device
   ; /dev/full accepts writes into the buffer, then fails when they reach it

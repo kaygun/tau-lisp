@@ -89,6 +89,8 @@
   (foldl (lambda (%a %x) (%f %x %a)) %acc (reverse %xs)))
 (defun into (%to %from) (foldl conj %to %from))
 (defun %any? (%p %xs) (if (%position %p %xs) t nil))
+(defun %group-into (%empty %f %xs)          ; key -> the elements with that key, added to %empty
+  (foldl (lambda (%m %x) (let ((%k (%f %x))) (assoc %m %k (conj (get %m %k %empty) %x)))) {} %xs))
 
 ; ---------- collections ----------
 (defun vector (& %xs) (into [] %xs))
@@ -135,8 +137,12 @@
               (:list (cond ((= (car %x) 'quote) %x)
                            ; import clauses name modules and imported names, not code
                            ((= (car %x) 'import) (cons (%rename (car %x) %names %prefix) (cdr %x)))
-                           (else (cons (%rename (car %x) %names %prefix)
-                                       (%rename (cdr %x) %names %prefix)))))
+                           ; loop along the list, which may be long or dotted
+                           (else (loop ((%r %x) (%done nil))
+                                   (if (list? %r)
+                                       (recur (cdr %r) (cons (%rename (car %r) %names %prefix) %done))
+                                       (foldl (lambda (%tail %e) (cons %e %tail))
+                                              (%rename %r %names %prefix) %done))))))
               (%t :when (contains? #{:vector :set} %t) (map (%rename _ %names %prefix) %x))
               (:map (map (lambda ([%k %v]) [(%rename %k %names %prefix) (%rename %v %names %prefix)])
                          %x :type :map))
@@ -178,12 +184,16 @@
                           (read-file %path))))
             (%defs (filter identity (map %def-name %forms) :type :set)))
         (%box-set! %modules (assoc (%unbox %modules) %m %defs)) ; registered first, so cycles stop
-        (let ((%names (foldl (lambda (%ns %f)
-                               (if (%import-form? %f) (into %ns (%do-import (cdr %f) %m)) %ns))
-                             %defs %forms)))
-          (foldl (lambda (%r %f) (if (%import-form? %f) %r (eval (%rename %f %names %m))))
-                 nil %forms)
-          %defs))))
+        (try
+          (let ((%names (foldl (lambda (%ns %f)
+                                 (if (%import-form? %f) (into %ns (%do-import (cdr %f) %m)) %ns))
+                               %defs %forms)))
+            (foldl (lambda (%r %f) (if (%import-form? %f) %r (eval (%rename %f %names %m))))
+                   nil %forms)
+            %defs)
+          (catch %e                         ; not loaded: importing it again tries again
+            (%box-set! %modules (dissoc (%unbox %modules) %m))
+            (throw %e))))))
 
 ; ---------- the core library as a module ----------
 ; The interpreter calls this once, after loading this file. Every global name

@@ -1,6 +1,8 @@
 /* Printer. readable=1 quotes strings so output can be read back. */
 #include "tau_internal.h"
 
+#include <errno.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,6 +15,7 @@ static void printseq(V *c, FILE *f, const char *open, const char *close, int rd)
 }
 
 static void printflt(double d, FILE *f) {
+  if (isnan(d)) { fputs("nan", f); return; } /* printf may add a sign */
   char b[64];
   for (int prec = 15; prec <= 17; prec++) { /* shortest text that reads back exactly */
     snprintf(b, sizeof b, "%.*g", prec, d);
@@ -75,6 +78,17 @@ void print(V *x, FILE *f, int rd) {
     break;
   }
   if (nested) value_depth--;
+}
+
+void check_stream(V *s, const char *who, int binary) {
+  if (!s->io.f) die("%s: stream %s is closed", who, s->io.name);
+  if (binary >= 0 && s->io.binary != binary)
+    die("%s: %s is a %s stream; use %s", who, s->io.name, s->io.binary ? "binary" : "text",
+        s->io.binary ? "read and write-bytes" : "read-line, read-lines, read-all and write");
+}
+void write_text(V *s, const char *str, const char *who) {
+  check_stream(s, who, 0);
+  if (fputs(str, s->io.f) < 0) die("%s: %s: %s", who, s->io.name, strerror(errno));
 }
 
 FILE *open_buffer(char **buf, size_t *len) {

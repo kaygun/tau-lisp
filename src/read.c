@@ -3,6 +3,7 @@
 #include "tau_internal.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <string.h>
 
 V *eof_marker;
@@ -137,6 +138,7 @@ static V *read1_inner(Rd *r, int c) {
 
 V *read1(Rd *r) {
   int c = skipws(r);
+  if (c == EOF && ferror(r->f)) die("cannot read source: %s", strerror(errno));
   if (c == EOF) return eof_marker;
   if (r->depth >= TAU_MAX_READ_DEPTH) die("maximum nesting depth exceeded on line %d", r->line);
   getc(r->f);

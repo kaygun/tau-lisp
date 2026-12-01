@@ -61,7 +61,7 @@ PRIM(p_assoc) { /* (assoc coll k v ...) */
     else {
       /* Once copied, every intermediate version is private to this call. */
       if (!copied) {
-        c = vec_suffix(c, 0);
+        c = vec_copy(c);
         copied = 1;
       }
       c->vec.e[k->i] = v;
