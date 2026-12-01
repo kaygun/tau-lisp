@@ -86,9 +86,12 @@ void check_stream(V *s, const char *who, int binary) {
     die("%s: %s is a %s stream; use %s", who, s->io.name, s->io.binary ? "binary" : "text",
         s->io.binary ? "read and write-bytes" : "read-line, read-lines, read-all and write");
 }
+_Noreturn void stream_error(V *s, const char *who, int err) {
+  die("%s: %s: %s", who, s->io.name, strerror(err));
+}
 void write_text(V *s, const char *str, const char *who) {
   check_stream(s, who, 0);
-  if (fputs(str, s->io.f) < 0) die("%s: %s: %s", who, s->io.name, strerror(errno));
+  if (fputs(str, s->io.f) < 0) stream_error(s, who, errno);
 }
 
 FILE *open_buffer(char **buf, size_t *len) {

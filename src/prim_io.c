@@ -174,15 +174,16 @@ PRIM(p_close) { /* closing again returns the same status */
   int err, status = close_stream(s, &err);
   /* A file whose buffered data could not be written is an error. A process
    * that stopped reading its input (EPIPE) reports through its exit status. */
-  if (err && !(s->io.pid > 0 && err == EPIPE)) die("close: %s: %s", s->io.name, strerror(err));
+  if (err && !(s->io.pid > 0 && err == EPIPE)) stream_error(s, "close", err);
   return num(status);
 }
 
-/* A failed read is an error, not the end of the stream. */
-static void check_read(V *s, const char *who, int err) {
+/* A failed read is an error, not the end of the stream: free buf and raise it. */
+static void check_read(V *s, const char *who, char *buf, int err) {
   if (!ferror(s->io.f)) return;
   clearerr(s->io.f);
-  die("%s: %s: %s", who, s->io.name, strerror(err));
+  free(buf);
+  stream_error(s, who, err);
 }
 
 /* up to limit bytes from stream s (all of the rest if limit is negative), as a fresh
@@ -198,10 +199,7 @@ static char *slurp(V *s, const char *who, long limit, size_t *len) {
   }
   int err = errno;
   fclose(out);
-  if (ferror(s->io.f)) {
-    free(buf);
-    check_read(s, who, err);
-  }
+  check_read(s, who, buf, err);
   return buf;
 }
 
@@ -211,9 +209,8 @@ PRIM(p_read_line) { /* the next line without its newline, or nil at the end */
   size_t cap = 0;
   ssize_t n = getline(&line, &cap, s->io.f);
   if (n < 0) {
-    int err = errno;
+    check_read(s, "read-line", line, errno);
     free(line);
-    check_read(s, "read-line", err);
     return NIL;
   }
   if (n > 0 && line[n - 1] == '\n') line[--n] = 0;
@@ -257,13 +254,13 @@ PRIM(p_write_bytes) { /* (%io-write-bytes s bytes) on a binary stream */
   CollIter input = coll_iter(v);
   for (V *b; (b = coll_next(&input));) {
     if (b->t != T_INT || b->i < 0 || b->i > 255) die("write-bytes: %s is not a byte (0-255)", vstr(b));
-    if (fputc((int)b->i, s->io.f) == EOF) die("write-bytes: %s: %s", s->io.name, strerror(errno));
+    if (fputc((int)b->i, s->io.f) == EOF) stream_error(s, "write-bytes", errno);
   }
   return NIL;
 }
 PRIM(p_flush) {
   V *s = stream_arg(&a, "flush", ANY_OPEN);
-  if (fflush(s->io.f) != 0) die("flush: %s: %s", s->io.name, strerror(errno));
+  if (fflush(s->io.f) != 0) stream_error(s, "flush", errno);
   return NIL;
 }
 PRIM(p_errors) { /* what a process wrote to stderr with :stderr :separate, so far */

@@ -16,12 +16,13 @@
 
 ; cond, and, or and loop are macros, not special forms
 (defmacro cond (& clauses)                  ; (cond (test body...) ... (else body...))
-  (if (= clauses nil)
-      nil
-      (let (((test & body) (car clauses)))
-        (if (= test 'else)
-            `(do ,@body)
-            `(if ,test (do ,@body) (cond ,@(cdr clauses)))))))
+  ; built from the last clause back, in one step
+  (foldl (lambda (rest clause)
+           (match clause
+             (('else & body) `(do ,@body))
+             ((test & body) `(if ,test (do ,@body) ,rest))
+             (_ (error "cond: clause must be (test body...), got " clause))))
+         nil (foldl (lambda (acc clause) (cons clause acc)) nil clauses)))
 (defmacro and (& xs)                        ; the first nil, else the last value (t if none)
   (cond ((= xs nil) t)
         ((= (cdr xs) nil) (car xs))
@@ -122,6 +123,7 @@
 (def %core-names #{})                       ; core names; set by %rebase-core
 
 (defun %qualify (%prefix %s) (if %prefix (symbol (str %prefix "/" %s)) %s))
+(defun %bind (%name %value) (eval (list 'def %name (list 'quote %value))))
 (defun %import-form? (%f) (%clause? %f 'import))
 (defun %def-name (%f)                       ; the name a top-level form defines, or nil
   (match %f
@@ -171,7 +173,7 @@
 ; module); returns the set of target names
 (defun %do-import (%clauses %prefix)
   (foldl (lambda (%acc %p)
-           (eval (list 'def (%qualify %prefix (cdr %p)) (list 'quote (eval (car %p)))))
+           (%bind (%qualify %prefix (cdr %p)) (eval (car %p)))
            (conj %acc (cdr %p)))
          #{} (foldl (lambda (%ps %c) (into %ps (%import-pairs %c))) nil %clauses)))
 (defmacro import (& clauses) `(%do-import ',clauses nil))
@@ -203,7 +205,7 @@
 ; map, say, changes its own `map` but not the one the library and modules use.
 (defun %rebase-core ()
   (let ((%names (into #{} (%globals))))
-    (foldl (lambda (%r %n) (eval (list 'def (%qualify 'core %n) (list 'quote (eval %n))))) nil %names)
+    (foldl (lambda (%r %n) (%bind (%qualify 'core %n) (eval %n))) nil %names)
     (foldl (lambda (%r %f) (eval (%rename %f %names 'core))) nil %core-forms)
-    (foldl (lambda (%r %n) (eval (list 'def %n (list 'quote (eval (%qualify 'core %n)))))) nil %names)
+    (foldl (lambda (%r %n) (%bind %n (eval (%qualify 'core %n)))) nil %names)
     (def core/%core-names %names)))          ; read by the renamed module loader

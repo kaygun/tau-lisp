@@ -138,8 +138,10 @@ static V *read1_inner(Rd *r, int c) {
 
 V *read1(Rd *r) {
   int c = skipws(r);
-  if (c == EOF && ferror(r->f)) die("cannot read source: %s", strerror(errno));
-  if (c == EOF) return eof_marker;
+  if (c == EOF) {
+    if (ferror(r->f)) die("cannot read source: %s", strerror(errno));
+    return eof_marker;
+  }
   if (r->depth >= TAU_MAX_READ_DEPTH) die("maximum nesting depth exceeded on line %d", r->line);
   getc(r->f);
   r->depth++;

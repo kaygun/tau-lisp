@@ -66,6 +66,12 @@
   (check (= (eval-error '(match 1 2)) "match: clause must be (pattern body...)"))
   (check (= (eval-error '((lambda f (n) (+ 1 (f n))) 0)) "maximum recursion depth exceeded")))
 
+(deftest cond-clauses
+  (check (= [(cond) (cond (1)) (cond (nil 1) (2 3 4)) (cond (nil 1) (else 2) (t 3))] [nil nil 4 2]))
+  (check (= (eval-error '(cond (t 1) 5)) "cond: clause must be (test body...), got 5"))
+  (check (= (eval (cons 'cond (foldr cons '((else :end)) (map (lambda (_) '(nil 1)) (range 5000)))))
+            :end)))
+
 (deftest pattern-errors
   (check (= (eval-error '(let (((a &) '(1))) a)) "& must be followed by exactly one pattern"))
   (check (= (eval-error '(let (((a & b c) '(1 2))) a)) "& must be followed by exactly one pattern"))

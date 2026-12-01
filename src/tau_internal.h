@@ -218,6 +218,7 @@ V *join(V *values, int readable, const char *sep); /* printed elements of a coll
 
 /* Raise an error unless s is open and, when binary is 0 or 1, of that kind. */
 void check_stream(V *s, const char *who, int binary);
+_Noreturn void stream_error(V *s, const char *who, int err); /* err: an errno */
 void write_text(V *s, const char *str, const char *who); /* to an open text stream */
 
 /* read.c */
