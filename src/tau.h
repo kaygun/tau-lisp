@@ -25,7 +25,12 @@
  *   Errors unwind via longjmp, so host primitives must not hold unreleased
  *   malloc'd memory or OS resources across calls that can raise an error.
  *
+ *   Functions that work directly on values (tau_equal, tau_map_put, ...) pass
+ *   any error to the nearest handler. If there is none, as when the host
+ *   calls them directly, the process prints the error and exits.
+ *
  * Process-wide notes:
+ *   There is one interpreter per process, and it is not thread-safe.
  *   tau_init() installs SIG_IGN for SIGPIPE (so writing to a closed child
  *   pipe raises a Lisp error instead of terminating the process) and directs
  *   GMP allocations to the Boehm GC.

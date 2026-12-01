@@ -27,45 +27,72 @@ later version published by the Free Software Foundation.
 tau-lisp is a small Lisp-1 written in C11. It provides an interactive REPL,
 script execution, a persistent collection library, and a C embedding API.
 
-@subsubheading Where to find a name
-
-@itemize
-@item
-A @strong{special form} (@code{if}, @code{let}, @code{match}, @code{lambda},
-@code{recur}, @code{def}, @code{try}, @dots{}) or a @strong{core macro}
-(@code{cond}, @code{loop}, @code{->}, @code{defun}, @code{import}, @dots{})
-is in @ref{Special forms}.
-@item
-A @strong{function you can use without an import} (@code{map}, @code{assoc},
-@code{format}, @code{memoize}, @dots{}) is in @ref{Core functions}.
-@item
-A @strong{qualified name} such as @code{seq/sort} or @code{io/open} is in
-that module's section of @ref{Library reference}.
-@item
-A name that starts with @code{%} is internal; see @ref{Names and pitfalls}.
-@end itemize
+If you are new to tau-lisp, read @ref{Getting started} and then the
+@ref{Tutorial}. To look up a name, use the @ref{Name index}: names from a
+module are listed with it, as in @code{seq/sort}, and the rest need no import.
+Names that start with @code{%} are internal (@pxref{Names and pitfalls}).
 
 @menu
-* Running tau::                 Start the REPL, run scripts, or set up an editor.
+* Getting started::             Install tau, use the REPL, run scripts, set up an editor.
+* Tutorial::                    The main ideas, in a few short examples.
 * Language reference::          Syntax, special forms, patterns and errors.
 * Core functions::              Built-in functions and core macros.
 * Modules::                     Importing and writing modules.
 * Library reference::           Standard library modules.
 * Embedding in C::              Link the interpreter into a host program.
 * Implementation notes::        Runtime design, source layout and tests.
-* Build and installation::      Build, install and remove tau-lisp.
+* Name index::                  Every form, function, macro and constant.
 * Copying::                     License for this manual.
 @end menu
 @end ifnottex
 
-@node Running tau
-@chapter Running tau
+@node Getting started
+@chapter Getting started
 
 @menu
+* Build and installation::
 * Using the REPL::
 * Running scripts::
 * Editor integration::
 @end menu
+
+@node Build and installation
+@section Build and installation
+
+You need a C11 compiler, GNU Make, GNU objcopy (binutils), the Boehm GC
+(@file{libgc}) and GMP (@file{libgmp}). Installing also needs GNU
+@command{makeinfo}, to build this manual. From the source tree, run:
+
+@example
+make
+make test
+make install
+@end example
+
+@code{make} builds @file{./tau}, @file{build/libtau.a} and
+@file{build/libtau.so}. @code{make install} installs under
+@file{$HOME/local}; set @code{PREFIX} to install elsewhere, and
+@code{DESTDIR} to stage the files under a packaging root:
+
+@example
+make install PREFIX=/usr DESTDIR=/tmp/package
+@end example
+
+It installs these files under the prefix:
+
+@table @file
+@item bin/tau
+The interpreter.
+@item lib/libtau.a, lib/libtau.so
+The embedding libraries (@pxref{Embedding in C}).
+@item include/tau.h, lib/pkgconfig/tau.pc
+The public header and pkg-config metadata.
+@item share/info, share/man/man1
+This manual and the @code{tau(1)} man page.
+@end table
+
+To remove them, run @code{make uninstall} with the same @code{PREFIX} and
+@code{DESTDIR}.
 
 @node Using the REPL
 @section Using the REPL
@@ -77,26 +104,28 @@ tau
 @end example
 
 At an interactive terminal, @code{τ> } is the prompt and each successful
-form's value is printed. An evaluation error is reported and the REPL
-continues with the next form. At non-interactive input, forms are evaluated
-without printing their values. Input can be piped into the REPL:
+form's value is printed. An error is reported, the rest of its input line is
+skipped, and the REPL continues. For line editing, run @code{rlwrap tau}.
+
+When input does not come from a terminal, there is no prompt and values are
+not printed, so print what you want to see:
 
 @example
-printf '(+ 1 2)\n' | tau
+printf '(print (+ 1 2))\n' | tau
 @end example
 
 @node Running scripts
 @section Running scripts
 
 Run a file by passing its path. Remaining arguments are available in the
-Lisp global @code{args}, a vector of strings:
+Lisp global @code{args}, a list of strings:
 
 @example
 tau program.tl first second
 @end example
 
-A script stops at its first uncaught error. Errors are printed to standard
-error and produce a nonzero exit status.
+A script stops at its first uncaught error, which is printed to standard
+error, and the exit status is 1. The status is 0 if the script finishes.
 
 @node Editor integration
 @section Editor integration
@@ -128,6 +157,107 @@ including unsaved edits. It reads the source without evaluating it.
 It reports the first reader error and clears the diagnostics when the
 buffer parses successfully or closes.
 
+@node Tutorial
+@chapter Tutorial
+
+Enter these examples at the REPL. In this manual, @code{; => value} after a
+form shows its value. The programs in @file{examples/} go further; its
+@file{README.md} lists them, starting with a language tour.
+
+@menu
+* Values and functions::
+* Taking values apart::
+* Loops and collections::
+* Modules and errors::
+@end menu
+
+@node Values and functions
+@section Values and functions
+
+Code is written as lists: @code{(f a b)} calls @code{f} with @code{a} and
+@code{b}. @code{def} names a value and @code{defun} a function. Integers have
+no size limit:
+
+@example
+(def side 3)
+(defun square (x) (* x x))
+(square side)                 ; => 9
+(square 10000000000)          ; => 100000000000000000000
+@end example
+
+Lists, vectors, sets and maps never change. An update returns a new
+collection, which shares memory with the old one where it can:
+
+@example
+(def point @{:x 1 :y 2@})
+(= (assoc point :x 10) @{:x 10 :y 2@})   ; => t
+(get point :x)                         ; => 1
+@end example
+
+@xref{Core functions}, for the functions on each type.
+
+@node Taking values apart
+@section Taking values apart
+
+A pattern can appear wherever a name is bound: in @code{let}, @code{loop},
+function parameters and @code{match}. @code{match} uses the first clause whose
+pattern fits:
+
+@example
+(defun area (shape)
+  (match shape
+    (@{:type :circle :r r@} (* pi r r))
+    (@{:type :rect :w w :h h@} (* w h))))
+(area @{:type :rect :w 3 :h 4@})   ; => 12
+(let (([a & rest] [1 2 3])) rest)   ; => [2 3]
+@end example
+
+@xref{Pattern matching}.
+
+@node Loops and collections
+@section Loops and collections
+
+@code{map}, @code{filter} and @code{foldl} cover most loops. A call with a
+hole, @code{_}, makes a function, and @code{->} passes a value through several
+steps:
+
+@example
+(map (* 10 _) [1 2 3])                                ; => [10 20 30]
+(-> [1 2 3 4] (filter (< 1 _) _) (map (* 10 _) _))    ; => [20 30 40]
+@end example
+
+For other loops, @code{recur} restarts a @code{loop} with new values. It uses
+no extra stack space, and nor does any other tail call:
+
+@example
+(loop ((i 0) (squares []))
+  (if (= i 5) squares (recur (inc i) (conj squares (* i i)))))   ; => [0 1 4 9 16]
+@end example
+
+@xref{Holes}, and @ref{Tail calls and loop/recur}.
+
+@node Modules and errors
+@section Modules and errors
+
+@code{import} loads a module. You can use its names as @code{module/name}, or
+bind the ones you want:
+
+@example
+(import string (sort :from seq))
+(string/upper "tau")          ; => "TAU"
+(sort [5 3 8 1])              ; => [1 3 5 8]
+@end example
+
+Any value can be raised as an error. @code{catch} takes a pattern, so it can
+choose which errors to handle:
+
+@example
+(try (throw @{:code 42@}) (catch @{:code c@} c))                  ; => 42
+(try (error "bad input: " 42) (catch msg (str "caught " msg)))   ; => "caught bad input: 42"
+@end example
+
+@xref{Modules}, @ref{Library reference}, and @ref{Errors}.
+
 @node Language reference
 @chapter Language reference
 
@@ -148,6 +278,7 @@ ship with tau-lisp in @ref{Library reference}.
 * Tail calls and loop/recur::
 * Errors::
 * Names and pitfalls::
+* Limits::
 @end menu
 
 @node Syntax
@@ -191,10 +322,10 @@ inside every kind of literal:
 
 @example
 (def x 5)
-`(a ,x ,@@(list 1 2))   ; (a 5 1 2)
-`[v ,x ,@@[7 8]]        ; [v 5 7 8]
-`@{:k ,x@}               ; @{:k 5@}
-`#@{,x 6@}               ; #@{5 6@}
+`(a ,x ,@@(list 1 2))   ; => (a 5 1 2)
+`[v ,x ,@@[7 8]]        ; => [v 5 7 8]
+`@{:k ,x@}               ; => @{:k 5@}
+`#@{,x 6@}               ; => #@{5 6@}
 @end example
 
 @node Immutability
@@ -205,8 +336,8 @@ leaves the original unchanged:
 
 @example
 (def v [1 2 3])
-(assoc v 0 :z)   ; [:z 2 3]
-v                ; [1 2 3]
+(assoc v 0 :z)   ; => [:z 2 3]
+v                ; => [1 2 3]
 @end example
 
 @code{def} binds a top-level name. It is meant for definitions, and redefining
@@ -243,7 +374,8 @@ therefore doesn't change code that has already run. @code{eval} works on a
 copy of its form, so evaluating quoted data never changes it.)
 
 @example
-(defmacro unless (c & body) `(if ,c nil (do ,@@body)))
+(defmacro my-unless (c & body) `(if ,c nil (do ,@@body)))
+(my-unless nil 1 2)   ; => 2
 @end example
 
 @node Holes
@@ -254,10 +386,10 @@ arguments: @code{(f a _)} means ``call @code{f} with @code{a} and the
 argument I'll get later''.
 
 @example
-(map (+ 10 _) [1 2 3])          ; [11 12 13]
-(filter (< 2 _) '(1 2 3 4))     ; (3 4): elements greater than 2
-((- _ _) 10 3)                  ; 7: each hole is the next parameter
-((assoc @{@} _ _) :a 1)           ; @{:a 1@}
+(map (+ 10 _) [1 2 3])          ; => [11 12 13]
+(filter (< 2 _) '(1 2 3 4))     ; => (3 4)
+((- _ _) 10 3)                  ; => 7
+((assoc @{@} _ _) :a 1)           ; => @{:a 1@}
 @end example
 
 @itemize
@@ -286,9 +418,9 @@ form's holes receive the previous value, so any argument position works. A
 bare function name @code{f} means @code{(f _)}.
 
 @example
-(-> 5 (+ 1 _) (* 2 _) (- 100 _))                 ; 88
-(-> 3 (* _ _) inc)                               ; 10: both holes get 3
-(-> [1 2 3] (map (* 10 _) _) (foldl + 0 _))      ; 60
+(-> 5 (+ 1 _) (* 2 _) (- 100 _))                 ; => 88
+(-> 3 (* _ _) inc)                               ; => 10
+(-> [1 2 3] (map (* 10 _) _) (foldl + 0 _))      ; => 60
 @end example
 
 @itemize
@@ -306,26 +438,37 @@ silently at a guessed position.
 @node Special forms
 @section Special forms
 
-There are 13 special forms; everything else is a function or a macro.
+There are 11 special forms; everything else is a function or a macro.
 
 @table @code
 @item (quote x), (quasiquote x)
+@findex quote
+@findex quasiquote
 @code{x}, unevaluated (@code{'x}); a template (@code{`x}).
 @item (if c then [else])
+@findex if
 Conditional.
 @item (do e1 e2 ...)
+@findex do
 Sequence; returns the last value.
 @item (let ((pat expr) ...) body...)
+@findex let
 Sequential pattern bindings.
 @item (match e (pat [:when guard] body...) ...)
+@findex match
 First matching clause wins.
 @item (lambda ...), (macro ...)
+@findex lambda
+@findex macro
 Function and macro values.
 @item (recur e ...)
+@findex recur
 Re-enter the enclosing function with new arguments.
 @item (def name expr)
+@findex def
 Top-level definition.
 @item (try body... (catch pat handler...) (finally cleanup...))
+@findex try
 Catch errors; see @ref{Errors}.
 @end table
 
@@ -333,14 +476,26 @@ These core-library macros look like special forms:
 
 @table @code
 @item (cond (test body...) ... (else body...))
-Multi-way conditional.
+@findex cond
+Multi-way conditional; @code{nil} if no test succeeds. Every clause must be a
+list, even one that is never reached.
 @item (and a b ...), (or a b ...)
+@findex and
+@findex or
 Short-circuit; returns the deciding value.
 @item (loop ((pat init) ...) body...)
+@findex loop
 Loop with pattern bindings; @code{recur} restarts it.
 @item (when c body...), (unless c body...)
+@findex when
+@findex unless
 One-armed conditionals.
 @item (-> x form ...), (import ...), defun, defun-mem, defmacro
+@findex ->
+@findex import
+@findex defun
+@findex defun-mem
+@findex defmacro
 See their sections.
 @end table
 
@@ -376,7 +531,7 @@ Patterns nest:
 (let (((a b & rest) '(1 2 3 4))
       ([c _ d]      [10 20 30])
       (@{:name n@}    @{:name "ada" :age 36@}))
-  (list a b rest c d n))       ; (1 2 (3 4) 10 30 "ada")
+  (list a b rest c d n))       ; => (1 2 (3 4) 10 30 "ada")
 @end example
 
 A variable that appears more than once in a pattern must match equal values
@@ -418,13 +573,11 @@ visible to it, and a returned lambda keeps the variables it was created with:
 
 @example
 (defun adder (n) (lambda (x) (+ x n)))
-((adder 1) 2)                       ; 3
-(map (adder 10) [1 2])              ; [11 12]
+((adder 1) 2)                       ; => 3
+(map (adder 10) [1 2])              ; => [11 12]
 @end example
 
-Names not bound in a function's lexical environment are resolved through their
-top-level definitions. The caller's local variables are not visible to the
-function.
+Any other name refers to its top-level definition.
 
 @node Tail calls and loop/recur
 @section Tail calls and @code{loop} / @code{recur}
@@ -444,13 +597,13 @@ patterns before them):
 
 @example
 (loop ((i 0) (acc []))
-  (if (= i 5) acc (recur (+ i 1) (conj acc (* i i)))))     ; [0 1 4 9 16]
+  (if (= i 5) acc (recur (+ i 1) (conj acc (* i i)))))     ; => [0 1 4 9 16]
 
 (defun count-down (n acc)
   (if (= n 0) acc (recur (- n 1) (+ acc 1))))
 
 (loop (((x & xs) '(1 2 3 4)) (sum 0))
-  (if (= xs nil) (+ sum x) (recur xs (+ sum x))))           ; 10
+  (if (= xs nil) (+ sum x) (recur xs (+ sum x))))           ; => 10
 @end example
 
 A @code{recur} that is not in tail position is an error.
@@ -462,9 +615,9 @@ An error is a value: the message string of a built-in error or of
 @code{error}, or whatever was given to @code{throw}. @code{try} catches it:
 
 @example
-(try (car 5) (catch e (str "caught: " e)))        ; "caught: car: int is not a list"
-(try (throw @{:code 42@}) (catch @{:code c@} c))      ; 42: the catch variable is a pattern
-(try (risky) (catch e (log e) :fallback) (finally (cleanup)))
+(try (car 5) (catch e (str "caught: " e)))        ; => "caught: car: int is not a list"
+(try (throw @{:code 42@}) (catch @{:code c@} c))      ; => 42
+(try (error "no") (catch _ :fallback) (finally (println "done")))   ; => :fallback
 @end example
 
 @code{(try body... (catch pat handler...) (finally cleanup...))} is a special
@@ -520,6 +673,32 @@ the same on every run but not insertion order; sort when order matters.
 @code{nil}; compare numbers with @code{==}.
 @end itemize
 
+@node Limits
+@section Limits
+
+Going past a limit raises an error, which @code{try} can catch unless it
+comes from the reader before the form starts to run.
+
+@table @asis
+@item Evaluation depth: 2000
+Nested evaluations. This limits recursion that is not in tail position; each
+call can use several levels. Tail calls and @code{recur} don't count.
+@item Value depth: 10,000
+Nested collections, when a value is compared with a collection of the same
+type, hashed, printed, or evaluated as code. The length of a list doesn't
+count. A macro's expansion is also limited, and @code{cond} adds one level for
+each clause.
+@item Source depth: 1024
+Nested forms when reading source.
+@item Symbols and numbers in source: 255 bytes
+Strings can be longer. To make a longer number, use @code{string/to-number}.
+@item Integer powers: about 512 MB
+The estimated size of a @code{pow} result that needs big integers.
+@item Strings
+They cannot contain the byte 0. Use vectors of bytes for binary data
+(@pxref{The io module}).
+@end table
+
 @node Core functions
 @chapter Core functions
 
@@ -551,92 +730,155 @@ rounds it, and an exponent too large to compute with raises an error.
 
 @table @code
 @item + - * /
+@findex +
+@findex -
+@findex *
+@findex /
 Variadic. @code{(- x)} negates. @code{/} returns an int when the division is
 exact, otherwise a float: @code{(/ 6 3)} gives @code{2}, @code{(/ 1 2)} gives
 @code{0.5}.
 @item quot, mod
+@findex quot
+@findex mod
 @code{(mod x y)} is never negative: it lies in @code{[0, abs(y))}, so
 @code{(mod -1 3)} gives @code{2}. @code{quot} is the matching integer
 quotient, so @code{x = y * (quot x y) + (mod x y)}: @code{(quot -1 3)} gives
 @code{-1}. For a positive @code{y} this is floor division. @code{mod} also
 works on floats.
 @item < > <= >=
+@findex <
+@findex >
+@findex <=
+@findex >=
 Numeric comparison chains; ints and floats mix freely.
 @item ==
+@findex ==
 Numeric equality: @code{(== 1 1.0)} is @code{t}.
 @item float, int
+@findex float
+@findex int
 Convert (@code{int} truncates toward zero).
 @item floor ceil round abs
+@findex floor
+@findex ceil
+@findex round
+@findex abs
 The first three return ints.
 @item inc, dec
+@findex inc
+@findex dec
 Add or subtract 1.
 @item sqrt exp log sin cos tan atan
+@findex sqrt
+@findex exp
+@findex log
+@findex sin
+@findex cos
+@findex tan
+@findex atan
 Return floats.
 @item pow
+@findex pow
 Exact for a non-negative integer exponent, otherwise a float.
 @item pi
+@findex pi
 Constant.
 @end table
 
 @node Equality and types
 @section Equality and types
 
-@itemize
-@item
-@code{(= a b ...)} is structural equality. Sets and maps compare without
-regard to order. Ints and floats are never @code{=}: @code{(= 1 1.0)} is
-@code{nil}. Use @code{==} for numbers.
-@item
-@code{(compare a b)} gives -1, 0, or 1, ordering any two values: numbers by
-value (an int before an equal float, NaN last), strings and symbols
-alphabetically, collections by their contents, and values of different kinds
-by kind. @code{seq/sort} uses it by default.
-@item
-@code{(not x)}, @code{(atom? x)} (anything but a non-empty list).
-@item
-Type predicates: @code{number?}, @code{string?}, @code{symbol?},
-@code{list?} (a non-empty list; @code{nil} is not one), @code{vector?},
-@code{set?}, @code{map?}, @code{fn?}.
-@item
-@code{(type x)} returns a keyword: @code{:nil}, @code{:bool}, @code{:int},
-@code{:float}, @code{:symbol}, @code{:string}, @code{:list}, @code{:vector},
-@code{:set}, @code{:map}, @code{:fn}, @code{:macro}.
-@end itemize
+@table @code
+@item (= a b ...)
+@findex =
+Structural equality. Sets and maps compare without regard to order. Ints and
+floats are never @code{=}: @code{(= 1 1.0)} is @code{nil}. Use @code{==} for
+numbers.
+@item (compare a b)
+@findex compare
+-1, 0, or 1, ordering any two values: numbers by value (an int before an equal
+float, NaN last), strings and symbols alphabetically, collections by their
+contents, and values of different kinds by kind. @code{seq/sort} uses it by
+default.
+@item (not x)
+@findex not
+@code{t} if @code{x} is @code{nil}, otherwise @code{nil}.
+@item atom? list?
+@findex atom?
+@findex list?
+@code{list?} tests for a non-empty list, so @code{nil} is not one;
+@code{atom?} is its opposite.
+@item number? string? symbol? vector? set? map? fn?
+@findex number?
+@findex string?
+@findex symbol?
+@findex vector?
+@findex set?
+@findex map?
+@findex fn?
+Type tests.
+@item (type x)
+@findex type
+A keyword: @code{:nil}, @code{:bool}, @code{:int}, @code{:float},
+@code{:symbol}, @code{:string}, @code{:list}, @code{:vector}, @code{:set},
+@code{:map}, @code{:fn}, @code{:macro}, @code{:stream} or @code{:userdata}
+(@pxref{Host objects}).
+@end table
 
 @node Collections
 @section Collections
 
 @table @code
 @item cons car cdr list
+@findex cons
+@findex car
+@findex cdr
+@findex list
 Pairs and lists (@code{car}/@code{cdr} of @code{nil} is @code{nil}).
 @item vector, hash-set, hash-map
+@findex vector
+@findex hash-set
+@findex hash-map
 Constructors.
 @item (count c)
+@findex count
 Length of a list, vector, set, map, or string.
 @item (get c k [default])
+@findex get
 Vector or list index, map key, or set member.
 @item (c k [default])
 Collections are callable: @code{([1 2 3] 0)}, @code{(@{:a 1@} :a)},
 @code{(#@{1@} 1)}. Calling a vector with an index outside it and no default is
 an error; @code{get} returns @code{nil} instead.
 @item (contains? c k)
+@findex contains?
 Vector index, map key, or set member.
 @item (assoc c k v ...)
+@findex assoc
 Map put, or vector set (index = count appends).
 @item (dissoc m k ...), (disj s x ...)
+@findex dissoc
+@findex disj
 Remove map keys or set members.
 @item (conj c x ...)
+@findex conj
 List: prepend; vector: append; set: add; map: add @code{[k v]}.
 @item keys, vals
+@findex keys
+@findex vals
 Lists of a map's keys and values.
 @item (seq c)
+@findex seq
 Any collection as a list; a map gives @code{[k v]} entries.
 @item reverse
+@findex reverse
 Reversed list.
 @item (into to from)
+@findex into
 @code{conj} every element of @code{from} onto @code{to}:
 @code{(into #@{@} [1 1 2])} gives @code{#@{1 2@}}.
 @item (range end), (range start end [step])
+@findex range
 List of integers.
 @end table
 
@@ -674,12 +916,16 @@ accepts several elements). Use @code{cons} to build lists and code, and
 
 @table @code
 @item (map f c ... [:type t])
+@findex map
 Apply @code{f} element-wise; stops at the shortest collection.
 @item (filter pred c [:type t])
+@findex filter
 Keep the elements where @code{pred} is true.
 @item (foldl f init c)
+@findex foldl
 @code{(f (f (f init x1) x2) x3)}.
 @item (foldr f init c)
+@findex foldr
 @code{(f x1 (f x2 (f x3 init)))}.
 @end table
 
@@ -693,12 +939,12 @@ The option @code{:type} picks the kind of result instead: @code{:list},
 @code{[k v]} entries). It can go anywhere after the function.
 
 @example
-(map + [1 2 3] [10 20 30 40])                  ; [11 22 33]
-(map (* 2 _) (range 4) :type :vector)          ; [0 2 4 6]
-(map (mod _ 3) [1 2 3 4] :type :set)           ; #@{0 1 2@}
-(map (lambda ([k v]) [k (inc v)]) @{:a 1@} :type :map)   ; @{:a 2@}
-(filter (lambda ([k v]) (> v 1)) @{:a 1 :b 2@})  ; @{:b 2@}
-(foldr cons nil [1 2 3])                       ; (1 2 3)
+(map + [1 2 3] [10 20 30 40])                  ; => [11 22 33]
+(map (* 2 _) (range 4) :type :vector)          ; => [0 2 4 6]
+(map (mod _ 3) [1 2 3 4] :type :set)           ; => #@{0 1 2@}
+(map (lambda ([k v]) [k (inc v)]) @{:a 1@} :type :map)   ; => @{:a 2@}
+(filter (lambda ([k v]) (> v 1)) @{:a 1 :b 2@})  ; => @{:b 2@}
+(foldr cons nil [1 2 3])                       ; => (1 2 3)
 @end example
 
 @node Functions and memoization
@@ -706,11 +952,14 @@ The option @code{:type} picks the kind of result instead: @code{:list},
 
 @table @code
 @item (apply f a ... coll)
+@findex apply
 Call @code{f} with the @code{a}s and then the elements of @code{coll} as
 arguments.
 @item (identity x)
+@findex identity
 @code{x}.
 @item (memoize f)
+@findex memoize
 @code{f} with a cache; see below.
 @end table
 
@@ -721,7 +970,7 @@ the cache:
 
 @example
 (defun-mem fib (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
-(fib 90)                                       ; 2880067194370816120, at once
+(fib 90)                                       ; => 2880067194370816120
 @end example
 
 Only memoize pure functions. The cache is kept inside the function value, is
@@ -732,21 +981,29 @@ never visible to other code, and lasts as long as the function does.
 
 @table @code
 @item (print x ...)
+@findex print
 Print readably (strings keep their quotes), then a newline.
 @item (println x ...)
+@findex println
 Print with strings raw, then a newline.
 @item (str x ...)
+@findex str
 Concatenate the printed forms into a string.
 @end table
 
-@code{(format [stream] control arg ...)} returns a string with each directive
-in @code{control} replaced, in order, by an argument. With a stream first, it
-writes the string there and returns @code{nil}:
+@table @code
+@item (format [stream] control arg ...)
+@findex format
+@end table
+
+@code{format} returns a string with each directive in @code{control} replaced,
+in order, by an argument. With an open text stream first, it writes the string
+there and returns @code{nil}:
 
 @example
-(format "x = ~a and y = ~a" 10 "str1")     ; "x = 10 and y = str1"
-(format "~s has ~d items, ~,2f each~%" "box" 3 1.5)   ; "\"box\" has 3 items, 1.50 each\n"
-(format io/stdout "done: ~a~%" result)       ; a stream first: write it there
+(format "x = ~a and y = ~a" 10 "str1")     ; => "x = 10 and y = str1"
+(format "~s has ~d items, ~,2f each~%" "box" 3 1.5)   ; => "\"box\" has 3 items, 1.50 each\n"
+(format io/stdout "done: ~a~%" 5)                     ; a stream first: write it there
 @end example
 
 @table @code
@@ -789,17 +1046,23 @@ of a primitive prints with the primitive's name, e.g.@: @code{string/split} as
 
 @table @code
 @item (error x ...)
+@findex error
 Raise an error whose value is the message, the @code{x}s printed as by
 @code{str}.
 @item (throw v)
+@findex throw
 Raise an error whose value is @code{v} (any value).
 @item (read-file "file.tl")
+@findex read-file
 Every form in a file, as a list.
 @item (eval form)
+@findex eval
 Evaluate a form at top level.
 @item (symbol "name")
+@findex symbol
 The symbol with that name.
 @item args
+@findex args
 The command-line arguments after the script, as a list of strings
 (@code{nil} in the REPL).
 @end table
@@ -915,6 +1178,8 @@ These modules ship with the interpreter and are loaded with @code{import}
 @item      @tab @code{set} @tab Set algebra, power sets, subsets and products (@ref{The set module}).
 @item      @tab @code{math} @tab Divisibility, modular arithmetic, binomials, primes (@ref{The math module}).
 @item      @tab @code{string} @tab Splitting, stripping, searching and replacing in strings (@ref{The string module}).
+@item      @tab @code{json} @tab Reading and writing JSON (@ref{The json module}).
+@item      @tab @code{csv} @tab Reading CSV (@ref{The csv module}).
 @item System @tab @code{io} @tab Files, devices, pipes and processes as streams (@ref{The io module}).
 @item        @tab @code{regex} @tab POSIX extended regular expressions (@ref{The regex module}).
 @item        @tab @code{random} @tab Pseudo-random numbers and choices (@ref{The random module}).
@@ -927,6 +1192,8 @@ These modules ship with the interpreter and are loaded with @code{import}
 * The set module::
 * The math module::
 * The string module::
+* The json module::
+* The csv module::
 * The io module::
 * The regex module::
 * The random module::
@@ -942,31 +1209,59 @@ otherwise.
 
 @table @code
 @item (first c), (second c), (last c), (rest c)
+@findex seq/first
+@findex seq/second
+@findex seq/last
+@findex seq/rest
 Elements; @code{rest} is a list.
 @item (take n c), (drop n c), (take-while p c), (drop-while p c)
+@findex seq/take
+@findex seq/drop
+@findex seq/take-while
+@findex seq/drop-while
 Prefixes and suffixes.
 @item (partition n c), (partition-all n c)
+@findex seq/partition
+@findex seq/partition-all
 Chunks of @code{n} (@code{partition-all} keeps a short last chunk).
 @item (zip c ...), (concat c ...), (mapcat f c ...), (flatten c)
+@findex seq/zip
+@findex seq/concat
+@findex seq/mapcat
+@findex seq/flatten
 Combine collections.
 @item (repeat n x), (remove p c), (distinct c)
+@findex seq/repeat
+@findex seq/remove
+@findex seq/distinct
 @code{n} copies; the elements where @code{p} fails; first occurrences.
 @item (find-first p c), (index-of x c), (any? p c), (every? p c)
+@findex seq/find-first
+@findex seq/index-of
+@findex seq/any?
+@findex seq/every?
 Searching.
 @item (sort c [less]), (sort-by key c [less])
+@findex seq/sort
+@findex seq/sort-by
 Stable sorts; @code{less} is a function of two values, true when the first
 goes first.
 @item (group-by f c), (frequencies c)
+@findex seq/group-by
+@findex seq/frequencies
 Maps from @code{(f x)} to a vector of elements, and from elements to counts.
 @item (sum c), (min c), (max c)
+@findex seq/sum
+@findex seq/min
+@findex seq/max
 By @code{+} and by @code{compare}.
 @end table
 
 @example
-(sort [3 1 2])                                 ; [1 2 3]
-(sort [3 1 2] >)                               ; [3 2 1]
-(sort-by count ["ccc" "a" "bb"])               ; ["a" "bb" "ccc"]
-(group-by (mod _ 3) (range 7))                 ; @{0 [0 3 6] 1 [1 4] 2 [2 5]@}
+(seq/sort [3 1 2])                                 ; => [1 2 3]
+(seq/sort [3 1 2] >)                               ; => [3 2 1]
+(seq/sort-by count ["ccc" "a" "bb"])               ; => ["a" "bb" "ccc"]
+(seq/group-by (mod _ 3) (range 7))                 ; => @{0 [0 3 6] 1 [1 4] 2 [2 5]@}
 @end example
 
 The default order is that of @code{compare} (@pxref{Equality and types}), which
@@ -979,24 +1274,35 @@ Arguments can be any collections; results are sets.
 
 @table @code
 @item (union c ...), (intersection c c ...), (difference c c ...)
+@findex set/union
+@findex set/intersection
+@findex set/difference
 @code{difference} removes the later collections from the first.
 @item (symmetric-difference a b)
+@findex set/symmetric-difference
 The elements in exactly one of @code{a} and @code{b}.
 @item (subset? a b), (superset? a b), (disjoint? a b)
+@findex set/subset?
+@findex set/superset?
+@findex set/disjoint?
 Tests.
 @item (power-set c), (subsets c k)
+@findex set/power-set
+@findex set/subsets
 All subsets; the subsets with @code{k} elements.
 @item (product c ...)
+@findex set/product
 The set of vectors @code{[x1 x2 ...]} with @code{xi} from the i-th
 collection.
 @item (partition-by f c)
+@findex set/partition-by
 A map from each @code{(f x)} to the set of those @code{x}.
 @end table
 
 @example
-(set/intersection #@{1 2 3@} [2 3 4])            ; #@{2 3@}
-(set/subsets [1 2 3] 2)                        ; #@{#@{1 2@} #@{1 3@} #@{2 3@}@}
-(set/product [0 1] [:a])                       ; #@{[0 :a] [1 :a]@}
+(set/intersection #@{1 2 3@} [2 3 4])            ; => #@{2 3@}
+(set/subsets [1 2 3] 2)                        ; => #@{#@{1 2@} #@{1 3@} #@{2 3@}@}
+(set/product [0 1] [:a])                       ; => #@{[0 :a] [1 :a]@}
 @end example
 
 @node The math module
@@ -1007,35 +1313,56 @@ Integer functions. They work on integers of any size, with fast paths for
 
 @table @code
 @item zero? pos? neg? even? odd?
+@findex math/zero?
+@findex math/pos?
+@findex math/neg?
+@findex math/even?
+@findex math/odd?
 Tests.
 @item (min x ...), (max x ...)
+@findex math/min
+@findex math/max
 Of numbers (@code{seq/min} and @code{seq/max} take one collection).
 @item (gcd n ...), (lcm n ...)
+@findex math/gcd
+@findex math/lcm
 Non-negative; @code{(gcd)} is 0, @code{(lcm)} is 1.
 @item (ext-gcd a b)
+@findex math/ext-gcd
 @code{[g x y]} with @code{g = gcd(a, b) = a x + b y}.
 @item (mod-mul a b m), (mod-exp b e m)
+@findex math/mod-mul
+@findex math/mod-exp
 @code{a b mod m}; @code{b^e mod m} for @code{e >= 0}.
 @item (mod-inverse a m)
+@findex math/mod-inverse
 @code{x} with @code{a x = 1 mod m}, or @code{nil}.
 @item (crt [r1 m1] [r2 m2] ...)
+@findex math/crt
 Chinese remainder theorem: @code{[r m]} with @code{m} the lcm of the moduli,
 or @code{nil} if the congruences conflict.
 @item (factorial n), (binomial n k)
+@findex math/factorial
+@findex math/binomial
 Exact.
 @item (isqrt n)
+@findex math/isqrt
 The largest @code{r} with @code{r * r <= n}.
 @item (prime? n)
+@findex math/prime?
 Miller-Rabin with the 12 prime bases up to 37: exact for @code{n} below
 @math{3.3 \cdot 10^{24}}, and a strong probable-prime test beyond that.
 @item (prime-factors n), (divisors n), (totient n)
+@findex math/prime-factors
+@findex math/divisors
+@findex math/totient
 Factors with repetition, in order; sorted divisors; Euler's phi.
 @end table
 
 @example
-(math/crt [2 3] [3 5] [2 7])                   ; [23 105]
-(math/binomial 60 30)                          ; 118264581564861424
-(math/prime? 9223372036854775783)              ; t: the largest prime below 2^63
+(math/crt [2 3] [3 5] [2 7])                   ; => [23 105]
+(math/binomial 60 30)                          ; => 118264581564861424
+(math/prime? 9223372036854775783)              ; => t
 @end example
 
 If you import @code{min} and @code{max} from both @code{math} and @code{seq}
@@ -1047,27 +1374,48 @@ or use the qualified forms.
 
 @table @code
 @item (split s), (split s sep)
+@findex string/split
 Split on runs of whitespace (ignoring it at the ends), or on each @code{sep}:
 @code{(split "a,,b" ",")} gives @code{("a" "" "b")}.
 @item (strip s [chars]), lstrip, rstrip
+@findex string/strip
+@findex string/lstrip
+@findex string/rstrip
 Remove whitespace (or the given characters) from both ends, the left, or the
 right.
 @item (lower s), (upper s)
+@findex string/lower
+@findex string/upper
 Change the case of ASCII letters.
 @item (replace s old new)
+@findex string/replace
 Replace every occurrence of @code{old}.
 @item (join sep xs)
+@findex string/join
 The @code{xs}, printed as by @code{str}, with @code{sep} between them.
 @item (find s sub [start])
+@findex string/find
 The index of @code{sub} at or after @code{start}, or @code{nil}.
 @item (starts-with? s x), (ends-with? s x)
+@findex string/starts-with?
+@findex string/ends-with?
 Prefix and suffix tests.
 @item (substring s start [end])
+@findex string/substring
 The bytes from @code{start} up to @code{end}; negative indices count from the
 end.
 @item (chars s)
-The characters, as one-character strings.
+@findex string/chars
+The bytes, as one-byte strings.
+@item (bytes s)
+@findex string/bytes
+A vector of the bytes of @code{s}, from 1 to 255.
+@item (from-bytes xs [start [end]])
+@findex string/from-bytes
+The string with the bytes in @code{xs}, a list or vector of integers from 1 to
+255. Only a vector can have a range: from @code{start} up to @code{end}.
 @item (to-number s)
+@findex string/to-number
 An int or float, or @code{nil} if @code{s} isn't a number.
 @end table
 
@@ -1075,6 +1423,55 @@ Strings are byte strings: @code{count}, @code{find}, and @code{substring}
 count bytes, and @code{lower}/@code{upper} change ASCII letters only.
 @code{str} and @code{format}, in the core, build strings from any values, and
 @code{=} compares them.
+
+@node The json module
+@section The @code{json} module
+
+@table @code
+@item (parse s)
+@findex json/parse
+The value of the JSON text @code{s}.
+@item (encode x)
+@findex json/encode
+@code{x} as JSON text.
+@end table
+
+Objects are maps with string keys, and arrays are vectors. @code{true},
+@code{false} and @code{null} are @code{t}, @code{nil} and @code{:null}. Numbers
+are ints or finite floats. Anything else, such as a list or an infinite
+float, cannot be encoded.
+
+@example
+(json/parse "@{\"active\":true,\"items\":[1,null]@}")   ; => @{"active" t "items" [1 :null]@}
+(json/encode [t nil :null])                           ; => "[true,false,null]"
+@end example
+
+Text is UTF-8, and @code{\u} escapes are supported. Parsing rejects duplicate
+keys and U+0000, which strings cannot hold. Both functions raise an error for
+invalid UTF-8 and for a value nested more than 256 levels deep. Parse errors
+give the line and the column, counted in bytes.
+
+@node The csv module
+@section The @code{csv} module
+
+@table @code
+@item (parse s)
+@findex csv/parse
+A vector of records, each a vector of strings.
+@item (parse-maps s)
+@findex csv/parse-maps
+A vector of maps from the names in the first record to the fields of each
+later record. The names must be unique, and all records the same width.
+@end table
+
+@example
+(csv/parse "name,id\nAda,00123")        ; => [["name" "id"] ["Ada" "00123"]]
+(csv/parse-maps "name,id\nAda,00123")   ; => [@{"name" "Ada" "id" "00123"@}]
+@end example
+
+Fields stay strings. A quoted field can contain commas, line endings, and
+quotes written twice. Records end with LF or CRLF. Errors give the line and
+the column, counted in bytes.
 
 @node The io module
 @section The @code{io} module
@@ -1097,6 +1494,8 @@ processes.
   (write-line p "b") (write-line p "a"))   ; :write feeds the command's input
 @end example
 
+@findex io/with-open
+@findex io/with-process
 @code{with-open} takes @code{let}-style bindings @code{(name path option ...)}
 and closes the streams in reverse order when its body finishes,
 @strong{including when the body raises an error} (which then continues to the
@@ -1127,6 +1526,14 @@ Stderr is left on the terminal.
 @strong{Text and byte streams} have separate operations; using one on the
 other kind of stream is an error that names the right operation.
 
+@findex io/read-line
+@findex io/read
+@findex io/read-lines
+@findex io/write-bytes
+@findex io/write
+@findex io/read-all
+@findex io/read-text
+@findex io/write-line
 @multitable @columnfractions .50 .50
 @headitem Text streams @tab Byte streams (@code{:binary})
 @item @code{(read-line s)}: the next line without its newline, or @code{nil} at the end @tab @code{(read s [n])}: up to @code{n} bytes (default all) as a vector of values 0--255, or @code{nil} at the end
@@ -1138,16 +1545,28 @@ other kind of stream is an error that names the right operation.
 
 @table @code
 @item (open path option ...), (spawn cmd option ...)
+@findex io/open
+@findex io/spawn
 Open a stream directly (closed by @code{close}, or when garbage collected).
 @item (close s), (flush s), (binary? s)
+@findex io/close
+@findex io/flush
+@findex io/binary?
 Close (returns a process's exit status, 0 for a file); flush; test.
 @item (errors p)
+@findex io/errors
 What a process with @code{:stderr :separate} has written to stderr so far.
 @item (slurp path), (spit path x ...)
+@findex io/slurp
+@findex io/spit
 Read a whole file; write one.
 @item (run cmd)
+@findex io/run
 Run a command and return its output (with stderr) as a string.
 @item stdin, stdout, stderr
+@findex io/stdin
+@findex io/stdout
+@findex io/stderr
 The standard streams; closing one is an error.
 @end table
 
@@ -1158,7 +1577,8 @@ Devices are opened like files, e.g.@: @code{(open "/dev/null" :write)}.
 raise an error then; @code{close} still closes the stream. Writing to a
 process that has exited raises @code{write: cmd: Broken pipe} rather than
 stopping the interpreter, and the process's exit status is still available
-from @code{close}. A negative byte count for @code{read} is an error.
+from @code{close}. A failed read is an error, not the end of the stream. A
+negative byte count for @code{read} is an error.
 
 @node The regex module
 @section The @code{regex} module
@@ -1167,11 +1587,14 @@ from @code{close}. A negative byte count for @code{read} is an error.
 
 @table @code
 @item (matches? pattern string)
+@findex regex/matches?
 Whether the pattern occurs in the string.
 @item (find pattern string)
+@findex regex/find
 The first match as @code{[full-match capture-1 ...]}, or @code{nil}; unmatched
 optional captures are @code{nil}.
 @item (replace pattern string replacement)
+@findex regex/replace
 Replace every match with the literal replacement string.
 @end table
 
@@ -1187,14 +1610,19 @@ cryptographic secrets.
 
 @table @code
 @item (random)
+@findex random/random
 A float in @code{[0, 1)}.
 @item (random-int n)
+@findex random/random-int
 A uniform integer in @code{[0, n)}; @code{n} must be from 1 to 2147483647.
 @item (seed! n)
+@findex random/seed!
 Reset the generator from an integer seed.
 @item (choice c)
+@findex random/choice
 A random element, or @code{nil} for an empty collection.
 @item (shuffle c)
+@findex random/shuffle
 A shuffled vector of the collection's elements.
 @end table
 
@@ -1205,12 +1633,16 @@ Times are seconds, with fractional precision.
 
 @table @code
 @item (now)
+@findex time/now
 Wall-clock time as seconds since the Unix epoch.
 @item (monotonic)
+@findex time/monotonic
 A monotonic clock value, for measuring durations.
 @item (sleep seconds)
+@findex time/sleep
 Wait for a non-negative duration.
 @item (elapsed f)
+@findex time/elapsed
 Call @code{f} with no arguments; @code{[result seconds]}, timed with the
 monotonic clock.
 @end table
@@ -1228,62 +1660,155 @@ monotonic clock.
 (run-tests)
 @end example
 
-@itemize
-@item
-@code{(deftest name body...)} registers a test; @code{(run-tests)} runs the
-registered tests in order, prints @code{ok} or @code{FAIL} for each and a
-summary, and raises an error if any failed, so a script stops with exit
-status 1.
-@item
-@code{(check expr)} records a failure if @code{expr} is false. When
-@code{expr} calls a global function, the failure shows the evaluated call too:
+@table @code
+@item (deftest name body...)
+@findex test/deftest
+Register a test.
+@item (check expr)
+@findex test/check
+Record a failure if @code{expr} is false. When @code{expr} calls a global
+function, the failure shows the evaluated call too:
 @example
   FAIL  failing
       (= (f 1) 3)
       got (= 2 3)
 @end example
-@item
-@code{(check-error expr)} checks that @code{expr} raises an error.
-@item
-Checks after a failing one still run; an error that escapes a test ends that
+@item (check-error expr)
+@findex test/check-error
+Check that @code{expr} raises an error.
+@item (run-tests)
+@findex test/run-tests
+Run the registered tests in order, printing @code{ok} or @code{FAIL} for each
+and then a summary. If any failed, it raises an error, so a script stops with
+exit status 1.
+@end table
+
+Checks after a failing one still run. An error that escapes a test ends that
 test and is reported as its failure.
-@end itemize
 
 The interpreter's own tests use this module; see @ref{Tests and benchmarks}.
 
 @node Embedding in C
 @chapter Embedding in C
 
-The public API is declared in @file{tau.h}; link with @code{-ltau -lgc
--lgmp -lm}. A minimal host program is:
+The interpreter is also a C and C++ library. This chapter explains how to use
+it; the comments in @file{tau.h} describe each function.
 
+@menu
+* A host program::
+* Values and memory::
+* Handling errors::
+* Host objects::
+@end menu
+
+@node A host program
+@section A host program
+
+This program adds a function, @code{host-double}, calls it from tau-lisp, and
+then handles an error:
+
+@c test-docs: C example
 @example
 #include <stdio.h>
 #include <tau.h>
 
+static tau_val *host_double(tau_val *args) @{
+  long n;
+  if (!tau_to_int(tau_car(args), &n))
+    tau_error("host-double: expected an integer");
+  return tau_float(2.0 * (double)n);
+@}
+
+static void show(const char *source) @{
+  tau_val *v = tau_eval_string(source);
+  if (v) printf("%s\n", tau_to_text(v, true));
+  else printf("error: %s\n", tau_last_error());
+@}
+
 int main(void) @{
-  if (!tau_init()) return 1;
-  tau_val *v = tau_eval_string("(+ 1 2)");
-  if (!v) @{
+  if (!tau_init()) @{
     fprintf(stderr, "%s\n", tau_last_error());
     return 1;
   @}
-  puts(tau_to_text(v, true));
+  tau_defprim("host-double", host_double);
+  show("(map host-double [1 2 3])");
+  show("(host-double :x)");
   return 0;
 @}
 @end example
 
-Use @code{pkg-config --cflags --libs tau} to obtain compiler and linker flags.
-The Boehm garbage collector does not scan memory allocated by ordinary
-@code{malloc}; values kept only in such memory must be held with
-@code{tau_pin_val}. Consult the header for callback, error and lifetime rules.
+It prints:
+
+@c test-docs: C output
+@example
+[2.0 4.0 6.0]
+error: host-double: expected an integer
+@end example
+
+Compile it with the flags from pkg-config, which include
+@code{-ltau -lgc -lgmp -lm}:
+
+@example
+cc host.c $(pkg-config --cflags --libs tau)
+@end example
+
+A host function receives its evaluated arguments as a list. If it also needs
+host data, register it with @code{tau_defprim_ctx}. To print somewhere other
+than standard output, use @code{tau_set_output}; to change where imports look
+first, use @code{tau_set_module_dir}.
+
+There is one interpreter per process. It isn't thread-safe, so don't call it
+from several threads at once. @code{tau_init} also changes two process-wide
+settings: it ignores @code{SIGPIPE}, and makes GMP allocate memory through the
+garbage collector. Call it before using GMP yourself.
+
+@node Values and memory
+@section Values and memory
+
+Values belong to the Boehm garbage collector, so don't free them. The
+collector finds values on the C stack, in static variables, and in memory it
+allocated. It doesn't look in memory from @code{malloc}. If a value is kept
+only there, hold it with @code{tau_pin_val}, read it back with
+@code{tau_pinned}, and release it with @code{tau_unpin}.
+
+Values never change. Functions such as @code{tau_vec_push} and
+@code{tau_map_put} return a new collection, so use their result.
+
+@node Handling errors
+@section Handling errors
+
+When @code{tau_eval}, @code{tau_eval_string}, @code{tau_load_file},
+@code{tau_read}, @code{tau_apply} or @code{tau_call} fails, it returns
+@code{NULL}. @code{tau_last_error} gives the message. For a raised error,
+@code{tau_last_error_val} gives its value.
+
+A host function raises an error with @code{tau_error} (a message) or
+@code{tau_throw} (any value). Both use @code{longjmp}, so code after them
+doesn't run, and C++ destructors may not either. Before a call that can raise
+an error, release memory and other resources, or make sure something else will
+release them.
+
+Functions that work directly on values, such as @code{tau_equal} and
+@code{tau_map_put}, can't return an error. If one fails, for example because
+a value is nested too deeply (@pxref{Limits}), the error goes to the nearest
+handler. If there isn't one, as when the host calls it directly, the process
+prints the error and exits.
+
+@node Host objects
+@section Host objects
+
+@code{tau_userdata} wraps a host pointer in a value that tau-lisp code can
+store and pass around but not look inside. Give it a tag, and pass the same
+tag to @code{tau_userdata_ptr}, which returns @code{NULL} for any other value.
+An optional finalizer runs after the value is garbage-collected. Don't rely on
+it for timely cleanup: it may run late, or not at all before the process
+exits.
 
 @node Implementation notes
 @chapter Implementation notes
 
-How the interpreter is put together: about 2,100 lines of C in @file{src/}
-and 400 of tau-lisp in @file{lib/}. Memory is managed by the Boehm GC, and big
-integers use GMP.
+How the interpreter is put together. The C code is in @file{src/}, and the
+tau-lisp code in @file{lib/}.
 
 @menu
 * The core library::
@@ -1296,20 +1821,13 @@ integers use GMP.
 @node The core library
 @section The core library
 
-Part of the language is written in tau-lisp itself, in @file{lib/core.tl}:
-the macros @code{defmacro}, @code{defun}, @code{defun-mem}, @code{cond},
-@code{and}, @code{or}, @code{loop}, @code{when}, @code{unless}, @code{->} and
-@code{import}, and the functions @code{not}, the type predicates,
-@code{atom?}, @code{list}, @code{identity}, @code{memoize}, @code{inc},
-@code{dec}, @code{abs}, @code{reverse}, @code{foldr}, @code{into},
-@code{vector}, @code{hash-set}, @code{hash-map}, @code{keys} and @code{vals}.
-Functions that do a lot of work per call (@code{map}, @code{filter},
-@code{foldl}, @code{range}, @code{apply}, @code{format}) stay in C.
-@code{import} sits on small C primitives: @code{read-file}, @code{eval},
-@code{symbol} and the module search. @code{try} is a special form in
-@file{eval.c}, so that its handler can be in tail position and @code{recur} in
-its body is reported as an error; @code{with-open} and @code{with-process}
-use the @code{%unwind-protect} primitive.
+Part of the language is written in tau-lisp itself, in @file{lib/core.tl}: the
+core macros, and small functions that don't need to be fast. Functions that do
+a lot of work per call, such as @code{map}, @code{foldl} and @code{format},
+are in C. @code{import} is a macro that uses C functions to find and read
+modules. @code{try} is a special form, so that its handler can be in tail
+position; @code{with-open} and @code{with-process} use the
+@code{%unwind-protect} primitive.
 
 The library never redefines a global to change it. State that has to persist
 is kept in boxes (@code{%box}, @code{%unbox}, @code{%box-set!}), mutable cells
@@ -1326,6 +1844,11 @@ other @file{lib/*.tl} into an entry of @file{build/stdlib.inc}, as C string
 literals that @file{embed.c} and @file{module.c} include. The core library is evaluated at
 startup and then rebased as the module @code{core}; the other modules are
 loaded when imported. Adding a file to @file{lib/} adds a built-in module.
+
+Two built-in modules are internal: @code{data-reader} has helpers for
+@code{json} and @code{csv}, and @code{lsp} is the server behind
+@code{tau --lsp}. In @code{json} and @code{csv}, only the functions in the
+@ref{Library reference} are public.
 
 @node Data representation
 @section Data representation
@@ -1406,65 +1929,45 @@ runs after the error is caught, can.
 @node Source layout
 @section Source layout
 
-@table @file
-@item tau.h
-Public C/C++ embedding API.
-@item tau_internal.h
-Internal value type and declarations.
-@item value.c
-Objects, numbers, symbols, primitive registration.
-@item collection.c
-Persistent vectors, generic collection operations, shared traversal.
-@item error.c
-Raised values, protected calls, and cleanup shared by @code{try} and
-@code{%unwind-protect}.
-@item hamt.c
-Structural equality, value hashing, hash tries for maps and sets.
-@item print.c
-Printer.
-@item read.c
-Single-form reader and protected reads of whole sources.
-@item env.c
-Lexical bindings and structural patterns.
-@item eval.c
-Quasiquote, special forms, macro expansion, holes, @code{recur}, eval/apply.
-@item prim_num.c
-Numbers, with GMP fallbacks; @code{%mod-mul}, @code{%mod-exp} and
-@code{%isqrt} for the @code{math} module.
-@item prim_coll.c
-Collections, @code{range}, @code{map}, @code{filter}, @code{foldl}.
-@item prim_order.c
-Ordering across value types and stable sorting.
-@item prim_misc.c
-Equality, types, output, errors (@code{throw}, @code{%unwind-protect}),
-@code{apply}, boxes for @code{memoize}.
-@item prim_io.c
-Streams over files, devices and processes; their errors.
-@item prim_str.c
-@code{format}, and string functions for the @code{string} module.
-@item prim_system.c
-POSIX time, pseudo-random, and regular-expression primitives.
-@item module.c
-Built-in module sources, filesystem search, and primitives used by
-@code{import}.
-@item embed.c
-Startup, loading the core library, and the embedding API of @file{tau.h}.
-@item main.c
-Prompt and output policy for the public embedding API.
-@end table
+@file{src/tau_internal.h} starts with a list of the C files and what each one
+does. They form layers with no circular dependencies. Each layer uses only
+those above it:
+
+@enumerate
+@item
+@file{value.c}: values, numbers and symbols
+@item
+@file{error.c}: raising and catching errors
+@item
+@file{hamt.c}: equality, hashing, maps and sets
+@item
+@file{collection.c}: vectors and shared traversal
+@item
+@file{env.c}, @file{print.c}, @file{read.c}: scope and patterns, the printer,
+and the reader
+@item
+@file{eval.c}, and the primitives that don't call functions:
+@file{prim_io.c}, @file{prim_num.c}, @file{prim_str.c}, @file{prim_system.c}
+@item
+@file{module.c}, and the primitives that do: @file{prim_coll.c},
+@file{prim_misc.c}, @file{prim_order.c}
+@item
+@file{embed.c}: startup and the public API
+@item
+@file{main.c}: the @command{tau} command
+@end enumerate
 
 The CLI uses only the public embedding API. Startup registers the C primitives
 before evaluating the generated @file{core.inc}. Tau's @code{import}
 implementation in @file{lib/core.tl} handles naming and caching, and calls
 @file{module.c} to read built-in sources from @file{stdlib.inc} or find
-files. The reader and evaluator share the value and collection
-implementation. Structural equality and hashing are together in @file{hamt.c}: they must
-agree, equality of sets and maps looks up trie entries, and trie lookups
-compare keys. The C files have no circular dependencies.
+files. Structural equality and hashing are together in @file{hamt.c}: they
+must agree, equality of sets and maps looks up trie entries, and trie lookups
+compare keys.
 
 Operations that recurse through nested values (equality, hashing, ordering,
 printing, and copying code) share one depth limit,
-@code{TAU_MAX_VALUE_DEPTH}, and raise an error beyond it.
+@code{TAU_MAX_VALUE_DEPTH} (@pxref{Limits}).
 
 @code{seq}, the higher-order collection primitives, and sorting share
 traversal. They read lists and vectors directly and traverse sets and maps in
@@ -1474,8 +1977,7 @@ turn the input into a list.
 In @file{lib/}, @file{core.tl} is the core library and each other file is the
 built-in module of the same name. The modules that wrap system facilities
 (@code{io}, @code{string}, @code{regex}, @code{random}, @code{time}) are thin
-layers over @code{%}-named primitives; @code{seq}, @code{set}, @code{math}
-and @code{test} are mostly tau-lisp.
+layers over @code{%}-named primitives; the others are mostly tau-lisp.
 
 @node Tests and benchmarks
 @section Tests and benchmarks
@@ -1485,7 +1987,7 @@ and @code{test} are mostly tau-lisp.
 @table @file
 @item tests/unit.tl
 The unit suites in @file{tests/unit/} (@code{core}, @code{collections},
-@code{libraries}, @code{io}, @code{errors}), written with the @code{test}
+@code{libraries}, @code{io}, @code{errors}, @code{data}), written with the @code{test}
 module (@pxref{The test module}); values and exact error messages.
 @item tests/test.tl
 Printed output, module loading, I/O and uncaught errors, compared line by line
@@ -1502,28 +2004,29 @@ new file @file{tests/unit/name.tl} that imports @code{deftest} and
 @file{tests/unit.tl}. Behaviour that can only be seen in printed output goes
 in @file{tests/test.tl}, with its output added to @file{tests/expected.txt}.
 @file{tests/mathx.tl} and @file{tests/geo/} are modules that the tests
-import. Scratch files go in @file{build/}.
+import, and @file{tests/unit/support.tl} has helpers that the unit suites
+share. Scratch files go in @file{build/}.
+
+Two other checks need Python 3:
+
+@table @code
+@item make test-lsp
+Tests the language server by exchanging messages with @code{tau --lsp}.
+@item make test-docs
+Checks the results marked @code{; =>} in this manual and the README, the C
+example in @ref{A host program}, and that every public name is in the
+@ref{Name index}. When you add a public name, document it and put an
+@code{@@findex} line for it after its @code{@@item}. Names from a module need
+its prefix, as in @code{seq/sort}.
+@end table
 
 @code{make bench} runs @file{bench/bench.tl}; each workload reports the
 median of three monotonic-clock measurements and its result.
 
-@node Build and installation
-@chapter Build and installation
+@node Name index
+@unnumbered Name index
 
-Build requirements are a C11 compiler, GNU Make, Boehm GC and GMP. From the
-source tree, run:
-
-@example
-make
-make install PREFIX=/usr DESTDIR=/tmp/package
-@end example
-
-The default prefix is @file{$HOME/local}. Installation places the REPL in
-@file{bin/tau}, the static and shared libraries in @file{lib/libtau.a} and
-@file{lib/libtau.so}, the public header in @file{include/tau.h}, pkg-config
-metadata in @file{lib/pkgconfig/tau.pc}, this manual in @file{share/info}, and
-the man page in @file{share/man/man1}. Use the same @code{PREFIX} and
-@code{DESTDIR} values with @code{make uninstall} to remove the installed files.
+@printindex fn
 
 @node Copying
 @unnumbered Copying

@@ -98,6 +98,10 @@ test: tau lib build/embed_test build/embed_test_shared
 test-lsp: tau
 	python3 tests/test_lsp.py ./tau
 
+# Examples and index in README.md and the manual.
+test-docs: tau build/libtau.a
+	python3 tests/test_docs.py ./tau
+
 # Host programs: only the public header, linked against the static or shared library.
 build/embed_test build/embed_test_shared: tests/embed_test.c src/tau.h
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/embed_test.c $(filter build/%,$^) $(LDLIBS)
@@ -110,4 +114,4 @@ bench: tau
 clean:
 	rm -rf tau build tests/out.txt
 
-.PHONY: all lib install uninstall test test-lsp bench clean
+.PHONY: all lib install uninstall test test-lsp test-docs bench clean

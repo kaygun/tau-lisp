@@ -2,7 +2,8 @@
 
 Run an example from the repository root with `./tau examples/<file>.tl`. Each
 program runs on its own, with two exceptions: `modules.tl` imports the support
-module `stats.tl`, and `prover.tl` reads a proof file (see below).
+module `stats.tl`, and `prover.tl` needs a problem file (see below). The
+manual's Tutorial introduces the features they use.
 
 If you are new to tau-lisp, read them in the order of the first section. The
 later sections use the same features on larger problems.
@@ -51,7 +52,7 @@ thread the state of each algorithm through `loop` and function arguments.
 | [centralizers.tl](centralizers.tl) | counts unlabeled simple graphs from permutation cycle types and Burnside's lemma |
 | [polya.tl](polya.tl) | Pólya counting: necklaces and bracelets from the cycle index of the cyclic and dihedral groups, checked against the totient formula |
 | [partitions.tl](partitions.tl) | partition numbers from Euler's pentagonal recurrence, checked against a second recurrence and Ramanujan's congruence mod 5 |
-| [primality.tl](primality.tl) | trial division, Fermat and Miller–Rabin tests for any 64-bit integer; Carmichael numbers by Korselt's criterion |
+| [primality.tl](primality.tl) | trial division, Fermat and Miller–Rabin tests for integers of any size; Carmichael numbers by Korselt's criterion |
 | [latin-squares.tl](latin-squares.tl) | counts Latin squares by backtracking, with row and column sets threaded through the search |
 | [de-bruijn.tl](de-bruijn.tl) | De Bruijn sequences from an Euler circuit (Hierholzer's algorithm) in the De Bruijn graph |
 | [chromatic.tl](chromatic.tl) | chromatic polynomials by deletion and contraction, memoized with `defun-mem`; polynomials are coefficient vectors; includes the cube and the Petersen graph |
@@ -60,7 +61,7 @@ thread the state of each algorithm through `loop` and function arguments.
 
 [prover.tl](prover.tl) is a natural-deduction prover. It parses formulas,
 searches for proofs, and passes its state explicitly instead of mutating it.
-Give it a proof file:
+Give it a problem file, with the premises and the conclusion:
 
 ```sh
 ./tau examples/prover.tl examples/prover-example.nd
