@@ -3,8 +3,10 @@
 tau \- small Lisp-1 interpreter and read-eval-print loop
 .SH SYNOPSIS
 .B tau
-.RI [ file.tl
-.RI [ argument ... ]]
+.br
+.B tau
+.I file.tl
+.RI [ argument " ...]"
 .SH DESCRIPTION
 .B tau
 starts an interactive read-eval-print loop when invoked without arguments.
@@ -16,6 +18,15 @@ When a file is given, it is loaded and evaluated as a script. Remaining
 arguments are exposed as the Lisp global
 .BR args ,
 a vector of strings. A script stops at its first uncaught error.
+.SH EDITOR INTEGRATION
+This release ships the interpreter and REPL. It does not include a Language
+Server Protocol (LSP) server. To use a separately supplied tau-lisp server,
+configure your editor's LSP client to launch that server for
+.I .tl
+files with the command and transport specified by the server.
+See the
+.I Editor integration
+section of the Info manual.
 .SH LANGUAGE
 tau-lisp is a Lisp-1 with arbitrary precision integers, floating point
 numbers, strings, symbols, keywords, lists, vectors, sets and hash maps.
@@ -77,7 +88,7 @@ Run a script with two arguments:
 .RS
 .B tau program.tl first second
 .RE
-Print a value from piped input:
+Evaluate a form from piped input:
 .RS
 .B printf '(+ 1 2)\\n' | tau
 .RE

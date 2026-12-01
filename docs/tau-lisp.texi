@@ -46,7 +46,7 @@ A name that starts with @code{%} is internal; see @ref{Names and pitfalls}.
 @end itemize
 
 @menu
-* Running tau::                 Start the REPL or run a script.
+* Running tau::                 Start the REPL, run scripts, or set up an editor.
 * Language reference::          Syntax, special forms, patterns and errors.
 * Core functions::              Built-in functions and core macros.
 * Modules::                     Importing and writing modules.
@@ -60,6 +60,15 @@ A name that starts with @code{%} is internal; see @ref{Names and pitfalls}.
 
 @node Running tau
 @chapter Running tau
+
+@menu
+* Using the REPL::
+* Running scripts::
+* Editor integration::
+@end menu
+
+@node Using the REPL
+@section Using the REPL
 
 Invoke @command{tau} without arguments to start the REPL:
 
@@ -76,8 +85,11 @@ without printing their values. Input can be piped into the REPL:
 printf '(+ 1 2)\n' | tau
 @end example
 
+@node Running scripts
+@section Running scripts
+
 Run a file by passing its path. Remaining arguments are available in the
-Lisp global @code{args} as strings:
+Lisp global @code{args}, a vector of strings:
 
 @example
 tau program.tl first second
@@ -85,6 +97,16 @@ tau program.tl first second
 
 A script stops at its first uncaught error. Errors are printed to standard
 error and produce a nonzero exit status.
+
+@node Editor integration
+@section Editor integration
+
+This release does not include a Language Server Protocol (LSP) server.
+If you have a separate server for tau-lisp, associate @file{.tl} files with
+it in your editor's LSP client. Use the server's documented launch command,
+arguments, and transport. For a server that uses standard input and output
+(stdio), configure the editor to start the server and communicate with it
+over those streams. Then open a @file{.tl} file to start the client.
 
 @node Language reference
 @chapter Language reference
