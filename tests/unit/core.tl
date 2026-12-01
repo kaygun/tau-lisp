@@ -146,6 +146,13 @@
   (check (= (format "~d" (pow 2 70)) "1180591620717411303424"))
   (check (= [(pow -1 (pow 2 70)) (pow 1 (pow 2 70)) (pow 0 (pow 2 70))] [1 1 0]))
   (check-error (pow 2 (pow 2 70)))
+  (let ((large (pow 2 100)))
+    (check (= [(quot large -3) (mod large -3)
+               (quot (- large) -3) (mod (- large) -3)
+               (quot -3 (- large)) (mod -3 (- large))]
+              [-422550200076076467165567735125 1
+               422550200076076467165567735126 2
+               1 (- large 3)])))
   (check-error (quot (pow 2 70) 0))
   (check-error (range (pow 2 70)))
   (check (= (get [1 2] (pow 2 70)) nil))

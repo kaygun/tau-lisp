@@ -101,12 +101,32 @@ error and produce a nonzero exit status.
 @node Editor integration
 @section Editor integration
 
-This release does not include a Language Server Protocol (LSP) server.
-If you have a separate server for tau-lisp, associate @file{.tl} files with
-it in your editor's LSP client. Use the server's documented launch command,
-arguments, and transport. For a server that uses standard input and output
-(stdio), configure the editor to start the server and communicate with it
-over those streams. Then open a @file{.tl} file to start the client.
+The built-in Language Server Protocol (LSP) server runs over standard
+input and output. Configure your editor's LSP client to launch this command
+for @file{.tl} files.
+
+@example
+tau --lsp
+@end example
+
+Set the executable to @command{tau} and pass @option{--lsp} as its only
+argument. If the editor cannot find @command{tau} on its @env{PATH}, use
+the absolute path to the installed executable or to the executable built
+in the source tree. Open a @file{.tl} file to start the session.
+
+For example, in Schemacs, register the server in your configuration
+after loading the LSP plugin. Visit a @file{.tl} file and run
+@kbd{M-x lsp-start}.
+
+@example
+(lsp-register-language 'tau-lisp '("tau" "--lsp")
+  #:extensions '(".tl") #:language-id "tau-lisp")
+@end example
+
+The server checks the full buffer when a document opens or changes,
+including unsaved edits. It reads the source without evaluating it.
+It reports the first reader error and clears the diagnostics when the
+buffer parses successfully or closes.
 
 @node Language reference
 @chapter Language reference
@@ -1111,6 +1131,7 @@ other kind of stream is an error that names the right operation.
 @item @code{(read-line s)}: the next line without its newline, or @code{nil} at the end @tab @code{(read s [n])}: up to @code{n} bytes (default all) as a vector of values 0--255, or @code{nil} at the end
 @item @code{(read-lines s)}: the remaining lines, as a list @tab @code{(write-bytes s bytes)}: write a vector or list of byte values
 @item @code{(read-all s)}: the rest of the stream as a string @tab
+@item @code{(read-text s n)}: exactly @code{n} bytes as a string. A short read or an embedded NUL raises an error. @tab
 @item @code{(write s x ...)}, @code{(write-line s x ...)}: write the @code{x}s, printed as by @code{str} @tab
 @end multitable
 

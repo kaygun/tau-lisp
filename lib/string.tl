@@ -19,3 +19,5 @@
 (def substring %str-substring)                           ; (substring s start [end]); negative: from the end
 (def chars %str-chars)                                   ; one-character strings
 (def to-number %str-to-number)                           ; an int or float, or nil
+(def bytes %str-bytes)                                   ; vector of unsigned bytes
+(def from-bytes %str-from-bytes)                         ; nonzero bytes, optional [start end) for vectors

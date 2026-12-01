@@ -85,16 +85,6 @@ PRIM(p_mul) { return fold(a, MUL, "*"); }
 PRIM(p_div) { return fold(a, DIV, "/"); }
 
 /* x = y * (quot x y) + (mod x y) with 0 <= (mod x y) < |y| */
-static void big_divmod(V *x, V *y, mpz_ptr q, mpz_ptr r) {
-  mpz_t p, d;
-  mpz_inits(p, d, NULL);
-  get_mpz(p, x);
-  get_mpz(d, y);
-  if (!mpz_sgn(d)) die("division by zero");
-  mpz_mod(r, p, d); /* always non-negative */
-  mpz_sub(q, p, r);
-  mpz_divexact(q, q, d);
-}
 static V *int_arg(V **a, const char *who) {
   V *x = arg(a, who);
   if (!isint(x)) die("%s: expected an integer, got %s", who, tname(x));
@@ -103,9 +93,13 @@ static V *int_arg(V **a, const char *who) {
 PRIM(p_quot) {
   V *vx = int_arg(&a, "quot"), *vy = int_arg(&a, "quot");
   if (vx->t == T_BIG || vy->t == T_BIG || (vx->i == LONG_MIN && vy->i == -1)) {
-    mpz_t q, r;
-    mpz_inits(q, r, NULL);
-    big_divmod(vx, vy, q, r);
+    mpz_t px, qy, q;
+    mpz_srcptr p = integer_operand(vx, px), d = integer_operand(vy, qy);
+    int sign = mpz_sgn(d);
+    if (!sign) die("division by zero");
+    mpz_init(q);
+    if (sign > 0) mpz_fdiv_q(q, p, d);
+    else mpz_cdiv_q(q, p, d);
     return take_big(q);
   }
   long x = vx->i, y = vy->i;
@@ -122,9 +116,11 @@ PRIM(p_mod) {
     return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
   }
   if (x->t == T_BIG || y->t == T_BIG) {
-    mpz_t q, r;
-    mpz_inits(q, r, NULL);
-    big_divmod(x, y, q, r);
+    mpz_t px, qy, r;
+    mpz_srcptr p = integer_operand(x, px), d = integer_operand(y, qy);
+    if (!mpz_sgn(d)) die("division by zero");
+    mpz_init(r);
+    mpz_mod(r, p, d);
     return take_big(r);
   }
   if (!y->i) die("division by zero");

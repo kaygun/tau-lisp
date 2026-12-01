@@ -106,6 +106,27 @@ An error can be any value. `try` catches it, with optional `catch` and
 - **Modules:** `seq`, `set`, `math` and `string` for data; `io`, `regex`,
   `random` and `time` for the system; and `test` for unit tests.
 
+## JSON and CSV
+
+```lisp
+(import json csv)
+(json/parse "{\"active\":true,\"items\":[1,null]}") ; => {"active" t "items" [1 :null]}
+(json/encode [t nil :null])                         ; => "[true,false,null]"
+(csv/parse "name,id\nAda,00123")                    ; => [["name" "id"] ["Ada" "00123"]]
+(csv/parse-maps "name,id\nAda,00123")               ; => [{"name" "Ada" "id" "00123"}]
+```
+
+JSON objects use string-keyed maps and arrays use vectors. JSON booleans
+are `t` and `nil`, and null is `:null`. Parsing accepts UTF-8 and Unicode
+escapes. It rejects duplicate object keys and U+0000, which Tau strings
+cannot represent. Numbers use Tau integers and finite double-precision floats.
+Encoding accepts the same value types.
+
+CSV fields remain strings. Quoting supports doubled quotes and embedded
+newlines. Records can end with LF or CRLF. `csv/parse` returns a vector of
+row vectors. `csv/parse-maps` uses the first row as headers, requires unique
+headers and equal row widths, and returns a vector of string-keyed maps.
+
 ## Documentation
 
 The full language, core library, module system, standard library, and

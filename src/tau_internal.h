@@ -188,9 +188,9 @@ static inline size_t entry_slots(const V *c) {
 
 /* print.c */
 void print(V *x, FILE *f, int readable);
-char *text(V *x, int readable);                    /* printed text of one value */
-char *vstr(V *x);                                  /* readable text of one value */
-char *join(V *list, int readable, const char *sep); /* printed elements of a list */
+const char *text(V *x, int readable);                    /* printed text of one value */
+const char *vstr(V *x);                                  /* readable text of one value */
+V *join(V *values, int readable, const char *sep); /* printed elements of a collection */
 
 /* read.c */
 typedef struct { FILE *f; int line; int depth; } Rd;
@@ -198,6 +198,7 @@ extern V *eof_marker;
 V *read1(Rd *r);
 FILE *open_source(const char *src); /* nonempty source string */
 int read_all_forms(FILE *f, V **forms); /* owns f; 0 leaves the reader error in errval */
+V *source_diagnostic(const char *source); /* nil on success, or [zero-based line, reader error] */
 
 /* module.c */
 void module_set_dir(const char *dir, int copy);

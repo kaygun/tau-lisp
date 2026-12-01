@@ -74,17 +74,21 @@ void print(V *x, FILE *f, int rd) {
   }
 }
 
-/* print elements of a list into a fresh string, separated by sep */
-char *join(V *list, int readable, const char *sep) {
+/* Render a collection in its iteration order, without an intermediate list. */
+V *join(V *values, int readable, const char *sep) {
+  CollIter iter = coll_iter(values);
+  V *first = coll_next(&iter);
+  if (!first) return mkstr("");
   char *buf;
   size_t len;
   FILE *f = open_memstream(&buf, &len);
-  for (V *l = list; iscons(l); l = cdr(l)) {
-    if (l != list) fputs(sep, f);
-    print(car(l), f, readable);
+  print(first, f, readable);
+  for (V *value; (value = coll_next(&iter));) {
+    fputs(sep, f);
+    print(value, f, readable);
   }
   fclose(f);
-  return (char *)take_str(buf)->str;
+  return take_str(buf);
 }
-char *text(V *x, int readable) { return join(cons(x, NIL), readable, ""); }
-char *vstr(V *x) { return text(x, 1); }
+const char *text(V *x, int readable) { return join(cons(x, NIL), readable, "")->str; }
+const char *vstr(V *x) { return text(x, 1); }

@@ -51,6 +51,7 @@ static V *readstr(Rd *r) {
     if (ch == '\\') {
       ch = getc(r->f);
       if (ch == EOF) die("unterminated string");
+      if (ch == '\n') r->line++;
       ch = ch == 'n' ? '\n' : ch == 't' ? '\t' : ch;
     }
     if (n + 2 > cap) { char *nb = GC_MALLOC_ATOMIC(cap *= 2); memcpy(nb, b, n); b = nb; }
@@ -153,16 +154,38 @@ FILE *open_source(const char *src) {
   return fmemopen((void *)src, len, "r");
 }
 
-static V *read_forms(void *f) {
-  Rd r = {f, 1, 0};
+static V *read_forms(void *ctx) {
+  Rd *r = ctx;
   V *forms = NIL, **t = &forms;
-  for (V *x; (x = read1(&r)) != eof_marker;) t = push(t, x);
+  for (V *x; (x = read1(r)) != eof_marker;) t = push(t, x);
   return forms;
 }
 
 /* Every form in f, or 0 with errval set on a syntax error; f is closed. */
 int read_all_forms(FILE *f, V **forms) {
-  int ok = protect(read_forms, f, forms);
+  Rd r = {f, 1, 0};
+  int ok = protect(read_forms, &r, forms);
   fclose(f);
   return ok;
+}
+
+static V *check_forms(void *ctx) {
+  Rd *r = ctx;
+  while (read1(r) != eof_marker) {}
+  return NIL;
+}
+
+V *source_diagnostic(const char *source) {
+  if (!*source) return NIL;
+  FILE *f = open_source(source);
+  if (!f) die("%syntax-error: cannot open source");
+  Rd r = {f, 1, 0};
+  V *ignored;
+  int ok = protect(check_forms, &r, &ignored);
+  fclose(f);
+  if (ok) return NIL;
+  V *diagnostic = coll(T_VEC, 2);
+  diagnostic->vec.e[0] = num(r.line - 1);
+  diagnostic->vec.e[1] = errval;
+  return diagnostic;
 }

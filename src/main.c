@@ -31,6 +31,14 @@ int main(int argc, char **argv) {
     repl(stdin, isatty(0));
     return 0;
   }
+  if (argc == 2 && strcmp(argv[1], "--lsp") == 0) {
+    tau_val *result = tau_eval_string("(import lsp) (lsp/serve)");
+    if (!result) {
+      fprintf(stderr, "error: %s\n", tau_last_error());
+      return 1;
+    }
+    return tau_is_nil(result) ? 0 : 1;
+  }
   char *dir = strdup(argv[1]);
   if (!dir) {
     fprintf(stderr, "cannot allocate script path\n");

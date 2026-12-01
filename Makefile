@@ -94,6 +94,9 @@ test: tau lib build/embed_test build/embed_test_shared
 	build/embed_test
 	LD_LIBRARY_PATH=build build/embed_test_shared
 
+test-lsp: tau
+	python3 tests/test_lsp.py ./tau
+
 # Host programs: only the public header, linked against the static or shared library.
 build/embed_test: tests/embed_test.c src/tau.h build/libtau.a
 	$(CC) $(CFLAGS) -Isrc -o $@ $< build/libtau.a $(LDLIBS)
@@ -107,4 +110,4 @@ bench: tau
 clean:
 	rm -rf tau build tests/out.txt
 
-.PHONY: all lib install uninstall test bench clean
+.PHONY: all lib install uninstall test test-lsp bench clean

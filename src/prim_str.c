@@ -4,6 +4,7 @@
 #include "tau_internal.h"
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,7 +67,7 @@ PRIM(p_replace) { /* (%str-replace s old new): every occurrence of old */
 
 PRIM(p_join) { /* (%str-join sep xs): the xs, printed as by str, with sep between */
   const char *sep = sarg(&a, "join");
-  return mkstr(join(seq(arg(&a, "join")), 0, sep));
+  return join(arg(&a, "join"), 0, sep);
 }
 
 PRIM(p_find) { /* (%str-find s sub [start]): the index of sub at or after start, or nil */
@@ -96,6 +97,45 @@ PRIM(p_chars) { /* each byte of s as a one-character string */
   for (const char *s = sarg(&a, "chars"); *s; s++) t = push(t, strn(s, 1));
   return head;
 }
+PRIM(p_bytes) {
+  const unsigned char *s = (const unsigned char *)sarg(&a, "bytes");
+  size_t len = strlen((const char *)s);
+  if (len > INT_MAX) die("bytes: string is too large for a vector");
+  V *v = coll(T_VEC, (int)len);
+  for (size_t i = 0; i < len; i++) v->vec.e[i] = num(s[i]);
+  return v;
+}
+
+PRIM(p_from_bytes) {
+  V *xs = arg(&a, "from-bytes");
+  if (!iscons(xs) && xs != NIL && xs->t != T_VEC)
+    die("from-bytes: expected a list or vector");
+  CollIter iter = coll_iter(xs);
+  size_t len;
+  if (xs->t == T_VEC) {
+    long start = iscons(a) ? iarg(&a, "from-bytes") : 0;
+    long end = iscons(a) ? iarg(&a, "from-bytes") : xs->vec.n;
+    if (start < 0 || end < start || end > xs->vec.n)
+      die("from-bytes: vector range %ld..%ld is outside 0..%d", start, end, xs->vec.n);
+    iter.items += start;
+    iter.remaining = (int)(end - start);
+    len = (size_t)iter.remaining;
+  } else {
+    if (iscons(a)) die("from-bytes: a range requires a vector");
+    len = (size_t)list_length(xs);
+  }
+  char *s = GC_MALLOC_ATOMIC(len + 1);
+  size_t i = 0;
+  for (V *x; (x = coll_next(&iter));) {
+    if (x->t != T_INT || x->i < 1 || x->i > 255)
+      die("from-bytes: expected a byte in 1..255 (Tau strings cannot contain NUL)");
+    s[i++] = (char)(unsigned char)x->i;
+  }
+  if (iter.list && iter.list != NIL) die("from-bytes: expected a proper list");
+  s[i] = 0;
+  return mkstr(s);
+}
+
 PRIM(p_to_number) { /* an int or float, or nil if s is not a number */
   V *v = parse_number(sarg(&a, "to-number"));
   return v ? v : NIL;
@@ -153,5 +193,6 @@ void init_prim_str(void) {
   defprim("%str-upper", p_upper); defprim("%str-replace", p_replace); defprim("%str-join", p_join);
   defprim("%str-find", p_find); defprim("%str-starts-with?", p_starts_with);
   defprim("%str-ends-with?", p_ends_with); defprim("%str-substring", p_substring);
+  defprim("%str-bytes", p_bytes); defprim("%str-from-bytes", p_from_bytes);
   defprim("%str-chars", p_chars); defprim("%str-to-number", p_to_number);
 }

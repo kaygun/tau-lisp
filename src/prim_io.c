@@ -203,6 +203,18 @@ PRIM(p_read_all) { /* the rest of a text stream as one string */
   size_t len;
   return take_str(slurp(stream_arg(&a, "read-all", 0)->io.f, -1, &len));
 }
+PRIM(p_read_text) { /* exactly n bytes from a text stream */
+  V *s = stream_arg(&a, "read-text", 0);
+  long want = iarg(&a, "read-text");
+  if (want < 0) die("read-text: byte count must be non-negative");
+  size_t len;
+  char *buf = slurp(s->io.f, want, &len);
+  if (len != (size_t)want || memchr(buf, 0, len)) {
+    free(buf);
+    die("read-text: short read or embedded NUL from %s", s->io.name);
+  }
+  return take_str(buf);
+}
 PRIM(p_read) { /* (%io-read s [n]): up to n bytes (default: all) as a vector, or nil at the end */
   V *s = stream_arg(&a, "read", 1);
   long want = -1; /* all of it */
@@ -265,6 +277,7 @@ void init_prim_io(void) {
   K_separate = intern(":separate"); K_inherit = intern(":inherit");
   defprim("%io-open", p_open); defprim("%io-spawn", p_spawn); defprim("%io-close", p_close);
   defprim("%io-read-line", p_read_line); defprim("%io-read-all", p_read_all);
+  defprim("%io-read-text", p_read_text);
   defprim("%io-read", p_read); defprim("%io-write", p_write);
   defprim("%io-write-bytes", p_write_bytes); defprim("%io-flush", p_flush);
   defprim("%io-errors", p_errors); defprim("%io-binary?", p_binary);

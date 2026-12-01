@@ -1,6 +1,8 @@
 /* Time, pseudo-random numbers, and POSIX regular expressions. */
 #include "tau_internal.h"
 
+#include <limits.h>
+
 #include <regex.h>
 #include <errno.h>
 #include <math.h>
@@ -79,12 +81,13 @@ PRIM(p_regex_find) {
   regex_t re;
   const char *s = regex_args(&a, &re, NULL, "find");
   size_t n = re.re_nsub + 1;
-  regmatch_t *m = GC_MALLOC(sizeof(*m) * n);
+  if (n > INT_MAX) { regfree(&re); die("find: too many capture groups"); }
+  regmatch_t *m = GC_MALLOC_ATOMIC(sizeof(*m) * n);
   V *out = NIL;
   if (regexec(&re, s, n, m, 0) == 0) {
-    out = coll(T_VEC, 0);
+    out = coll(T_VEC, (int)n);
     for (size_t i = 0; i < n; i++)
-      out = vec_push(out, m[i].rm_so < 0 ? NIL : strn(s + m[i].rm_so, (size_t)(m[i].rm_eo - m[i].rm_so)));
+      out->vec.e[i] = m[i].rm_so < 0 ? NIL : strn(s + m[i].rm_so, (size_t)(m[i].rm_eo - m[i].rm_so));
   }
   regfree(&re);
   return out;
@@ -105,6 +108,15 @@ PRIM(p_regex_replace) { /* (replace pattern s new): every match, replaced by the
   for (;;) {
     regmatch_t m;
     int flags = offset ? REG_NOTBOL : 0;
+#ifdef REG_STARTEND
+    /* Bounded searches avoid rescanning the whole suffix for its length. */
+    size_t remaining = slen - offset;
+    regoff_t bound = (regoff_t)remaining;
+    if (bound >= 0 && (size_t)bound == remaining) {
+      m = (regmatch_t){.rm_so = 0, .rm_eo = bound};
+      flags |= REG_STARTEND;
+    }
+#endif
     if (regexec(&re, s + offset, 1, &m, flags) != 0) break;
     size_t start = offset + (size_t)m.rm_so, end = offset + (size_t)m.rm_eo;
     fwrite(s + offset, 1, start - offset, out);

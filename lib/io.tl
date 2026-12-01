@@ -28,6 +28,7 @@
 ; text streams
 (def read-line %io-read-line)                            ; the next line, or nil at the end
 (def read-all %io-read-all)                              ; the rest of the stream as a string
+(def read-text %io-read-text)                            ; exactly n bytes as a string
 (defun read-lines (s)                                    ; the remaining lines, as a list
   (loop ((acc nil))
     (let ((l (read-line s)))

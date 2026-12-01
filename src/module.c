@@ -26,6 +26,7 @@ PRIM(p_read_file) { /* (read-file "path") : every form in the file, as a list */
   if (!f) die("read-file: cannot open %s", path);
   return forms_of(f);
 }
+PRIM(p_syntax_error) { return source_diagnostic(sarg(&a, "%syntax-error")); }
 
 /* lib/NAME.tl files other than core.tl, compiled in by the Makefile as {name, source} */
 static const struct { const char *name, *src; } builtin_modules[] = {
@@ -62,6 +63,7 @@ PRIM(p_find_module) {
 
 void init_modules(void) {
   defprim("read-file", p_read_file); defprim("eval", p_eval);
+  defprim("%syntax-error", p_syntax_error);
   defprim("symbol", p_symbol); defprim("%find-module", p_find_module);
   defprim("%builtin-module", p_builtin_module); defprim("%globals", p_globals);
 }
