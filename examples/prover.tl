@@ -276,16 +276,22 @@
   (let (([p e _] (emit-in p env f rule cites))) [p e]))
 (defun emit-missing (p env f rule cites) (if (contains? env f) [p env] (env-with p env f rule cites)))
 
+(defun end-at (p idx)
+  (let (([p idx] (ensure-scope p idx))) [(end-sub p) idx]))
+
+(defun close-contradiction (p env cites)
+  (let (([p _ b] (emit-in p env bot "¬E" cites))) (end-at p b)))
+
 (defun derive (p env assumption child)  ; [p idx]: the endpoint of a subproof deriving child's goal
   (let (([p a] (begin-sub p assumption))
-        ([p _ e] (translate p child (assoc env assumption a)))
-        ([p e] (ensure-scope p e)))
-    [(end-sub p) e]))
+        ([p _ e] (translate p child (assoc env assumption a))))
+    (end-at p e)))
 (defun raa-sub (p env assumption child target) ; [p env]: target by RAA from a subproof on child
-  (let (([p a] (begin-sub p assumption))
-        ([p _ i] (translate p child (assoc env assumption a)))
-        ([p i] (ensure-scope p i)))
-    (env-with (end-sub p) env target "RAA" [i])))
+  (let (([p i] (derive p env assumption child))) (env-with p env target "RAA" [i])))
+
+(defun contradict (p env goal cites)
+  (let (([p e b] (emit-in p env bot "¬E" cites)))
+    (if (= goal bot) [p e b] (emit-in p e goal "X" [b]))))
 
 (defun translate (p nd env)
   (let (({:goal goal :rule rule :kids kids :aux aux} nd)
@@ -296,8 +302,7 @@
         (match rule
           ("L-Bot" (emit-in p env goal "X" [(get env bot)]))
           ("Contra"
-           (let (([p e b] (emit-in p env bot "¬E" [(get env (get aux 1)) (get env aux)])))
-             (if (= goal bot) [p e b] (emit-in p e goal "X" [b]))))
+           (contradict p env goal [(get env (get aux 1)) (get env aux)]))
           ("R-And"
            (let (([p e i1] (translate p k0 env))
                  ([p e i2] (translate p k1 e)))
@@ -324,9 +329,8 @@
           ("L-Imp" (translate-elim p env aux (get aux 2) "→E" k0 k1))
           ("L-Iff" (let (([f _ r] aux)) (translate-elim p env f r "↔E" k0 k1)))
           ("L-Not"
-           (let (([p e w] (translate p k0 env))
-                 ([p e b] (emit-in p e bot "¬E" [(get e aux) w])))
-             (if (= goal bot) [p e b] (emit-in p e goal "X" [b]))))
+           (let (([p e w] (translate p k0 env)))
+             (contradict p e goal [(get e aux) w])))
           ("R-Or" (let (([p e i] (translate p k0 env))) (emit-in p e goal "∨I" [i])))
           ("RAA" (let (([p ep] (derive p env (neg goal) k0))) (emit-in p env goal "RAA" [ep])))
           ("L-DNE" (let (([p e] (translate-dne p env aux))) (translate p k0 e)))
@@ -346,9 +350,8 @@
         [p env]
         (let ((nf (neg f))
               ([p a] (begin-sub p nf))
-              ([p _ b] (emit-in p (assoc env nf a) bot "¬E" [(get env negneg) a]))
-              ([p b] (ensure-scope p b)))
-          (env-with (end-sub p) env f "RAA" [b])))))
+              ([p b] (close-contradiction p (assoc env nf a) [(get env negneg) a])))
+          (env-with p env f "RAA" [b])))))
 
 (defun translate-not-or (p env neg-or)  ; [p env]: derive ¬a and ¬b from ¬(a ∨ b)
   (let ((disj (get neg-or 1)))
@@ -357,9 +360,8 @@
                  [p env]
                  (let (([p a] (begin-sub p sub))
                        ([p ce d] (emit-in p (assoc env sub a) disj "∨I" [a]))
-                       ([p _ b] (emit-in p ce bot "¬E" [(get env neg-or) d]))
-                       ([p b] (ensure-scope p b)))
-                   (env-with (end-sub p) env (neg sub) "¬I" [b]))))
+                       ([p b] (close-contradiction p ce [(get env neg-or) d])))
+                   (env-with p env (neg sub) "¬I" [b]))))
            [p env] [(get disj 1) (get disj 2)])))
 
 (defun translate-not-and (p env goal neg-and k0 k1) ; from ¬(l ∧ r): k0 under ¬l, k1 under ¬r
@@ -378,21 +380,16 @@
               ([p bi] (begin-sub p r))
               (env-ab (assoc env-a r bi))
               ([p env-ab c] (emit-in p env-ab conj-f "∧I" [ai bi]))
-              ([p _ b] (emit-in p env-ab bot "¬E" [(get env neg-and) c]))
-              ([p b] (ensure-scope p b))
-              (p (end-sub p))
+              ([p b] (close-contradiction p env-ab [(get env neg-and) c]))
               ([p env-a] (env-with p env-a (neg r) "¬I" [b]))
               ([p env-a i1] (translate p k1 env-a))
               ([p i1] (ensure-scope p i1))
-              ([p _ b2] (emit-in p env-a bot "¬E" [ngi i1]))
-              ([p b2] (ensure-scope p b2))
-              (p (end-sub p))
+              ([p b2] (close-contradiction p env-a [ngi i1]))
               ([p raa-env] (env-with p raa-env (neg l) "¬I" [b2]))
               ([p raa-env i0] (translate p k0 raa-env))
               ([p i0] (ensure-scope p i0))
-              ([p _ b3] (emit-in p raa-env bot "¬E" [ngi i0]))
-              ([p b3] (ensure-scope p b3)))
-          (emit-in (end-sub p) env goal "RAA" [b3])))))
+              ([p b3] (close-contradiction p raa-env [ngi i0])))
+          (emit-in p env goal "RAA" [b3])))))
 
 (defun translate-not-imp (p env neg-imp) ; [p env]: derive l and ¬r from ¬(l → r)
   (let ((imp (get neg-imp 1))
@@ -405,23 +402,19 @@
                          ([p li] (begin-sub p l))
                          ([p ie b] (emit-in p (assoc ce l li) bot "¬E" [nli li]))
                          ([p _ ri] (emit-in p ie r "X" [b]))
-                         ([p ri] (ensure-scope p ri))
-                         (p (end-sub p))
+                         ([p ri] (end-at p ri))
                          ([p ce i] (emit-in p ce imp "→I" [ri]))
-                         ([p _ b2] (emit-in p ce bot "¬E" [(get env neg-imp) i]))
-                         ([p b2] (ensure-scope p b2)))
-                     (env-with (end-sub p) env l "RAA" [b2])))))
+                         ([p b2] (close-contradiction p ce [(get env neg-imp) i])))
+                     (env-with p env l "RAA" [b2])))))
     (if (contains? e (neg r))
         [p e]
         (let (([p ri] (begin-sub p r))
               (ce (assoc e r ri))
               ([p _] (begin-sub p l))
-              ([p rin] (ensure-scope p ri))
-              (p (end-sub p))
+              ([p rin] (end-at p ri))
               ([p ce i] (emit-in p ce imp "→I" [rin]))
-              ([p _ b] (emit-in p ce bot "¬E" [(get e neg-imp) i]))
-              ([p b] (ensure-scope p b)))
-          (env-with (end-sub p) e (neg r) "¬I" [b])))))
+              ([p b] (close-contradiction p ce [(get e neg-imp) i])))
+          (env-with p e (neg r) "¬I" [b])))))
 
 ; ============================================================================
 ; Proof checker

@@ -97,60 +97,48 @@ V *hm_find(V *c, V *k) {
   }
 }
 
-/* Put entry e = (key . value) below node n (NULL means empty) at depth d.
- * *st reports 1 if the key was added, 0 if its entry was replaced, or -1 if it
- * was already present and keep is set; then n is returned unchanged. */
-static V *ins(V *n, int d, uint64_t h, V *e, int keep, int *st) {
-  int i = slot(h, d);
-  V *s = n ? as_node(n)->k[i] : NULL, *ns;
-  if (d == LAST) { /* collision list: replace in place of the old entry, or prepend */
-    ns = NIL;
-    *st = 1;
-    for (; s && iscons(s); s = cdr(s)) {
-      if (!equal(car(car(s)), car(e))) { ns = cons(car(s), ns); continue; }
-      if (keep) { *st = -1; return n; }
-      ns = cons(e, ns);
-      *st = 0;
+/* A null entry deletes the key. The change reports the size delta, or
+ * UNCHANGED when the key was absent on deletion or present in a set. */
+enum { UNCHANGED = 2 };
+
+static V *edit_bucket(V *bucket, V *key, V *entry, int keep, int *change) {
+  V *out = NIL;
+  *change = entry ? 1 : UNCHANGED;
+  for (V *xs = bucket; xs && iscons(xs); xs = cdr(xs)) {
+    V *item = car(xs);
+    if (equal(car(item), key)) {
+      if (keep) { *change = UNCHANGED; return bucket; }
+      *change = entry ? 0 : -1;
+      item = entry;
     }
-    if (*st == 1) ns = cons(e, ns);
-  } else if (!s) {
-    ns = e;
-    *st = 1;
-  } else if (s->t == T_NODE) {
-    ns = ins(s, d + 1, h, e, keep, st);
-    if (*st < 0) return n;
-  } else if (equal(car(s), car(e))) {
-    if (keep) { *st = -1; return n; }
-    ns = e;
-    *st = 0;
-  } else { /* two keys share this slot: push both one level down */
-    int ignore;
-    ns = ins(ins(NULL, d + 1, hash(car(s)), s, 0, &ignore), d + 1, h, e, keep, st);
+    if (item) out = cons(item, out);
   }
-  V *r = node(n);
-  as_node(r)->k[i] = ns;
-  return r;
+  if (*change == 1) out = cons(entry, out);
+  return out == NIL ? NULL : out;
 }
 
-/* remove key k below node n; returns the new node, or NULL if it is empty */
-static V *del(V *n, int d, uint64_t h, V *k, int *removed) {
+static V *edit(V *n, int d, uint64_t h, V *key, V *entry, int keep, int *change) {
   int i = slot(h, d);
-  V *s = as_node(n)->k[i], *ns = NULL;
-  if (!s) return n;
+  V *s = n ? as_node(n)->k[i] : NULL, *next = entry;
   if (d == LAST) {
-    V *out = NIL;
-    for (; iscons(s); s = cdr(s))
-      if (equal(car(car(s)), k)) *removed = 1;
-      else out = cons(car(s), out);
-    ns = out == NIL ? NULL : out;
+    next = edit_bucket(s, key, entry, keep, change);
+  } else if (!s) {
+    *change = entry ? 1 : UNCHANGED;
   } else if (s->t == T_NODE) {
-    ns = del(s, d + 1, h, k, removed);
-  } else if (equal(car(s), k)) {
-    *removed = 1;
+    next = edit(s, d + 1, h, key, entry, keep, change);
+  } else if (equal(car(s), key)) {
+    *change = keep ? UNCHANGED : entry ? 0 : -1;
+  } else if (entry) {
+    int ignored;
+    V *child = edit(NULL, d + 1, hash(car(s)), car(s), s, 0, &ignored);
+    next = edit(child, d + 1, h, key, entry, keep, change);
+  } else {
+    *change = UNCHANGED;
   }
-  if (!*removed) return n;
+  if (*change == UNCHANGED) return n;
   V *r = node(n);
-  as_node(r)->k[i] = ns;
+  as_node(r)->k[i] = next;
+  if (next) return r;
   for (int j = 0; j < WIDTH; j++) if (as_node(r)->k[j]) return r;
   return NULL;
 }
@@ -162,20 +150,14 @@ static V *with_root(V *c, V *root, int n) {
   return r;
 }
 
-static V *put(V *c, V *k, V *v, int keep) {
-  int st;
-  V *root = ins(c->vec.root, 0, hash(k), cons(k, v), keep, &st);
-  return st < 0 ? c : with_root(c, root, c->vec.n + st);
+static V *update(V *c, V *key, V *entry, int keep) {
+  int change;
+  V *root = edit(c->vec.root, 0, hash(key), key, entry, keep, &change);
+  return change == UNCHANGED ? c : with_root(c, root, c->vec.n + change);
 }
-V *map_put(V *m, V *k, V *v) { return put(m, k, v, 0); }
-V *set_add(V *s, V *x) { return put(s, x, x, 1); }
-
-V *map_del(V *m, V *k) {
-  if (!m->vec.root) return m;
-  int removed = 0;
-  V *root = del(m->vec.root, 0, hash(k), k, &removed);
-  return removed ? with_root(m, root, m->vec.n - 1) : m;
-}
+V *map_put(V *m, V *k, V *v) { return update(m, k, cons(k, v), 0); }
+V *set_add(V *s, V *x) { return update(s, x, cons(x, x), 1); }
+V *map_del(V *m, V *k) { return m->vec.root ? update(m, k, NULL, 0) : m; }
 
 /* ---------- iteration ---------- */
 static void walk(V *n, int d, V **out, size_t *j, int pairs) {

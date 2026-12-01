@@ -6,11 +6,12 @@
 (def max-message-bytes (* 16 1024 1024))
 
 (defun content-length (value)
-  (unless (and (<= 1 (count value) 8)
-               (not (%any? (lambda (b) (not (<= 48 b 57))) (string/bytes value))))
-    (error "lsp: invalid Content-Length"))
+  (unless (<= 1 (count value) 8) (error "lsp: invalid Content-Length"))
   ; Parse as decimal even when a client pads the value with zeroes.
-  (let ((size (foldl (lambda (n b) (+ (* n 10) (- b 48))) 0 (string/bytes value))))
+  (let ((size (foldl (lambda (n b)
+                       (unless (<= 48 b 57) (error "lsp: invalid Content-Length"))
+                       (+ (* n 10) (- b 48)))
+                     0 (string/bytes value))))
     (unless (<= size max-message-bytes) (error "lsp: message too large"))
     size))
 
@@ -28,11 +29,11 @@
         (else
          (let ((colon (string/find line ":")))
            (unless (and colon (> colon 0)) (error "lsp: malformed message header"))
-           (if (= (string/lower (string/substring line 0 colon)) "content-length")
-               (do (when length (error "lsp: duplicate Content-Length"))
-                   (recur (content-length (string/strip (string/substring line (+ colon 1))))
-                          (+ headers 1)))
-               (recur length (+ headers 1)))))))))
+           (recur (if (= (string/lower (string/substring line 0 colon)) "content-length")
+                      (do (when length (error "lsp: duplicate Content-Length"))
+                          (content-length (string/strip (string/substring line (+ colon 1)))))
+                      length)
+                  (+ headers 1))))))))
 
 (defun send (message)
   (let ((body (json/encode (assoc message "jsonrpc" "2.0"))))
@@ -55,22 +56,22 @@
     (send {"method" "textDocument/publishDiagnostics"
            "params" (if (= (type version) :int) (assoc params "version" version) params)})))
 
+(defun changed-text (changes)
+  (when (and (vector? changes) (= (count changes) 1))
+    (let ((change (get changes 0)))
+      (when (and (map? change) (not (contains? change "range")))
+        (get change "text")))))
+
 (defun document-notification (method params)
   (when (map? params)
     (let ((document (get params "textDocument")))
       (when (and (map? document) (string? (get document "uri")))
-        (cond
-          ((= method "textDocument/didClose") (publish document nil))
-          ((= method "textDocument/didOpen")
-           (let ((text (get document "text")))
-             (when (string? text) (publish document text))))
-          ((= method "textDocument/didChange")
-           (let ((changes (get params "contentChanges")))
-             (when (and (vector? changes) (= (count changes) 1))
-               (let ((change (get changes 0)))
-                 (when (and (map? change) (not (contains? change "range"))
-                            (string? (get change "text")))
-                   (publish document (get change "text"))))))))))))
+        (if (= method "textDocument/didClose") (publish document nil)
+            (let ((text (match method
+                          ("textDocument/didOpen" (get document "text"))
+                          ("textDocument/didChange" (changed-text (get params "contentChanges")))
+                          (_ nil))))
+              (when (string? text) (publish document text))))))))
 
 (defun dispatch (state message)
   (let ((object (map? message))

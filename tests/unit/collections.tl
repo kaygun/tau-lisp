@@ -46,6 +46,13 @@
   (def keyed {[1 2] :vec '(1 2) :list #{1 2} :set {:a 1} :map "s" :str 1.5 :flt})
   (check (= (map (get keyed _) [[1 2] '(1 2) #{2 1} {:a 1} "s" 1.5]) [:vec :list :set :map :str :flt]))
   (check (= (get {0.0 :zero} -0.0) :zero))
+  ; This integer and 0.0 share the full hash but are distinct keys.
+  (let ((m {1540483477 :integer 0.0 :float})
+        (updated (assoc m -0.0 :updated))
+        (s #{1540483477 0.0}))
+    (check (= [(get m 0.0) (get updated 0.0) (count updated)] [:float :updated 2]))
+    (check (= (dissoc updated 1540483477 :missing) {0.0 :updated}))
+    (check (= [(conj s -0.0) (disj s -0.0)] [s #{1540483477}])))
   (check (not (contains? #{1} 1.0)))
   (check (= (count (foldl (lambda (s i) (conj s (str "k" i))) #{} (range 3000))) 3000)))
 

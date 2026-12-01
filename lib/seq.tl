@@ -20,7 +20,7 @@
 (defun rest (c) (cdr (seq c)))                          ; a list
 (defun last (c)
   (if (vector? c)
-      (let ((n (count c))) (if (= n 0) nil (get c (dec n))))
+      (get c (dec (count c)))
       (foldl (lambda (_ x) x) nil c)))
 (defun index-of (x c) (first (%position (= _ x) c)))     ; the position of x, or nil
 (defun find-first (p c) (second (%position p c)))        ; the first element where p holds

@@ -36,12 +36,9 @@
         (else (csv-error input end "expected comma, line ending, or end of input"))))))
 
 (defun row-map (input offset headers fields)
-  (let ((width (count headers)))
-    (unless (= width (count fields))
-      (csv-error input offset "row width does not match the header"))
-    (loop ((i 0) (out {}))
-      (if (= i width) out
-          (recur (+ i 1) (assoc out (get headers i) (get fields i)))))))
+  (unless (= (count headers) (count fields))
+    (csv-error input offset "row width does not match the header"))
+  (map vector headers fields :type :map))
 
 (defun rows (input start headers)
   (let ((end (count input)))
