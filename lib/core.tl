@@ -139,8 +139,7 @@
                            ((= (car %x) 'import) (cons (%rename (car %x) %names %prefix) (cdr %x)))
                            (else (cons (%rename (car %x) %names %prefix)
                                        (%rename (cdr %x) %names %prefix)))))
-              (:vector (map (%rename _ %names %prefix) %x))
-              (:set (map (%rename _ %names %prefix) %x))
+              (%t :when (contains? #{:vector :set} %t) (map (%rename _ %names %prefix) %x))
               (:map (map (lambda ([%k %v]) [(%rename %k %names %prefix) (%rename %v %names %prefix)])
                          %x :type :map))
               (_ %x))))
@@ -174,8 +173,7 @@
 (defmacro import (& clauses) `(%do-import ',clauses nil))
 
 (defun %load-module (%m)                    ; the set of names module %m defines
-  (if (contains? (%unbox %modules) %m)
-      (get (%unbox %modules) %m)
+  (or (get (%unbox %modules) %m)
       (let ((%forms (or (%builtin-module (str %m))
                         (let ((%path (%find-module (str %m))))
                           (unless %path (error "import: cannot find module " %m))

@@ -90,43 +90,32 @@ static V *int_arg(V **a, const char *who) {
   if (!isint(x)) die("%s: expected an integer, got %s", who, tname(x));
   return x;
 }
-PRIM(p_quot) {
-  V *vx = int_arg(&a, "quot"), *vy = int_arg(&a, "quot");
-  if (vx->t == T_BIG || vy->t == T_BIG || (vx->i == LONG_MIN && vy->i == -1)) {
-    mpz_t px, qy, q;
-    mpz_srcptr p = integer_operand(vx, px), d = integer_operand(vy, qy);
-    int sign = mpz_sgn(d);
-    if (!sign) die("division by zero");
-    mpz_init(q);
-    if (sign > 0) mpz_fdiv_q(q, p, d);
-    else mpz_cdiv_q(q, p, d);
-    return take_big(q);
+static V *euclidean_division(V *x, V *y, int quotient) {
+  int sign = mpz_sgn_v(y);
+  if (!sign) die("division by zero");
+  if (x->t == T_BIG || y->t == T_BIG || (quotient && x->i == LONG_MIN && y->i == -1)) {
+    mpz_t px, qy, r;
+    mpz_srcptr p = integer_operand(x, px), d = integer_operand(y, qy);
+    mpz_init(r);
+    if (!quotient) mpz_mod(r, p, d);
+    else if (sign > 0) mpz_fdiv_q(r, p, d);
+    else mpz_cdiv_q(r, p, d);
+    return take_big(r);
   }
-  long x = vx->i, y = vy->i;
-  if (!y) die("division by zero");
-  /* pairs with mod: x = y * (quot x y) + (mod x y), with mod non-negative */
-  long q = x / y;
-  return num(x % y >= 0 ? q : y > 0 ? q - 1 : q + 1);
+  if (y->i == -1) return num(quotient ? -x->i : 0);
+  long r = x->i % y->i;
+  if (quotient) return num(x->i / y->i - (r < 0 ? sign : 0));
+  return num(r >= 0 ? r : sign > 0 ? r + y->i : r - y->i);
+}
+PRIM(p_quot) {
+  V *x = int_arg(&a, "quot"), *y = int_arg(&a, "quot");
+  return euclidean_division(x, y, 1);
 }
 PRIM(p_mod) {
   V *x = narg(&a, "mod"), *y = narg(&a, "mod");
-  /* the result is never negative: 0 <= (mod x y) < |y| */
-  if (!isint(x) || !isint(y)) {
-    double r = fmod(num_dbl(x), num_dbl(y));
-    return flt(r < 0 ? r + fabs(num_dbl(y)) : r);
-  }
-  if (x->t == T_BIG || y->t == T_BIG) {
-    mpz_t px, qy, r;
-    mpz_srcptr p = integer_operand(x, px), d = integer_operand(y, qy);
-    if (!mpz_sgn(d)) die("division by zero");
-    mpz_init(r);
-    mpz_mod(r, p, d);
-    return take_big(r);
-  }
-  if (!y->i) die("division by zero");
-  if (y->i == -1) return num(0);
-  long r = x->i % y->i;
-  return num(r >= 0 ? r : y->i > 0 ? r + y->i : r - y->i);
+  if (isint(x) && isint(y)) return euclidean_division(x, y, 0);
+  double divisor = num_dbl(y), r = fmod(num_dbl(x), divisor);
+  return flt(r < 0 ? r + fabs(divisor) : r);
 }
 
 /* numeric comparison chains: (< 1 2 3), mixing ints and floats freely */

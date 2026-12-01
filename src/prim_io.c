@@ -127,13 +127,14 @@ PRIM(p_spawn) {
     sh[2] = cmd->str;
     argv = sh;
   } else {
-    V *l = seq(cmd);
-    int n = (int)list_length(l);
+    CollIter words = coll_iter(cmd);
+    size_t n = (size_t)coll_iter_size(&words);
     if (!n) die("spawn: empty command");
-    argv = GC_MALLOC(sizeof(char *) * (size_t)(n + 1));
-    for (int i = 0; iscons(l); l = cdr(l), i++) {
-      if (car(l)->t != T_STR) die("spawn: command words must be strings");
-      argv[i] = car(l)->str;
+    argv = GC_MALLOC(sizeof(*argv) * (n + 1));
+    for (size_t i = 0; i < n; i++) {
+      V *word = coll_next(&words);
+      if (word->t != T_STR) die("spawn: command words must be strings");
+      argv[i] = word->str;
     }
   }
   FILE *err = NULL;

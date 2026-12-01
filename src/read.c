@@ -154,38 +154,38 @@ FILE *open_source(const char *src) {
   return fmemopen((void *)src, len, "r");
 }
 
+typedef struct { Rd reader; int collect; } ReadSource;
+
 static V *read_forms(void *ctx) {
-  Rd *r = ctx;
+  ReadSource *source = ctx;
   V *forms = NIL, **t = &forms;
-  for (V *x; (x = read1(r)) != eof_marker;) t = push(t, x);
+  for (V *x; (x = read1(&source->reader)) != eof_marker;)
+    if (source->collect) t = push(t, x);
   return forms;
+}
+
+static int read_source(FILE *f, V **result, int *error_line) {
+  ReadSource source = {{f, 1, 0}, !error_line};
+  int ok = protect(read_forms, &source, result);
+  fclose(f);
+  if (error_line) *error_line = source.reader.line - 1;
+  return ok;
 }
 
 /* Every form in f, or 0 with errval set on a syntax error; f is closed. */
 int read_all_forms(FILE *f, V **forms) {
-  Rd r = {f, 1, 0};
-  int ok = protect(read_forms, &r, forms);
-  fclose(f);
-  return ok;
-}
-
-static V *check_forms(void *ctx) {
-  Rd *r = ctx;
-  while (read1(r) != eof_marker) {}
-  return NIL;
+  return read_source(f, forms, NULL);
 }
 
 V *source_diagnostic(const char *source) {
   if (!*source) return NIL;
   FILE *f = open_source(source);
   if (!f) die("%syntax-error: cannot open source");
-  Rd r = {f, 1, 0};
   V *ignored;
-  int ok = protect(check_forms, &r, &ignored);
-  fclose(f);
-  if (ok) return NIL;
+  int line;
+  if (read_source(f, &ignored, &line)) return NIL;
   V *diagnostic = coll(T_VEC, 2);
-  diagnostic->vec.e[0] = num(r.line - 1);
+  diagnostic->vec.e[0] = num(line);
   diagnostic->vec.e[1] = errval;
   return diagnostic;
 }

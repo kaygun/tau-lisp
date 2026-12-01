@@ -73,24 +73,22 @@ static V *run_form_list(void *forms) {
   return last;
 }
 
-static int run_stream(FILE *f, V **result) {
-  Rd reader = {f, 1, 0};
+static V *run_protected(V *(*fn)(void *), void *ctx) {
   V *r;
-  int ok = protect(run_forms, &reader, &r);
-  if (!ok) set_error(errval);
-  else if (result) *result = r;
-  return ok;
+  if (protect(fn, ctx, &r)) return r;
+  set_error(errval);
+  return NULL;
 }
-static int run_string(const char *src, V **result) {
-  if (!src || !*src) {
-    if (result) *result = NIL;
-    return 1;
-  }
-  FILE *f = open_string(src);
-  if (!f) return 0;
-  int ok = run_stream(f, result);
+static V *run_file(FILE *f) {
+  Rd reader = {f, 1, 0};
+  V *r = run_protected(run_forms, &reader);
   fclose(f);
-  return ok;
+  return r;
+}
+static V *run_string(const char *src) {
+  if (!src || !*src) return NIL;
+  FILE *f = open_string(src);
+  return f ? run_file(f) : NULL;
 }
 
 /* Keeps prompt and printing policy in the host; evaluation stays in libtau. */
@@ -104,11 +102,10 @@ void tau_eval_stream(FILE *input, tau_form_callback callback, void *ctx) {
   for (;;) {
     reader.depth = 0;
     V *result;
-    if (protect(eval_next, &reader, &result)) {
+    if ((result = run_protected(eval_next, &reader))) {
       if (result == eof_marker) return;
       callback(result, NULL, ctx);
     } else {
-      set_error(errval);
       char error[sizeof last_error];
       snprintf(error, sizeof error, "%s", last_error);
       int c;
@@ -158,11 +155,10 @@ static int tau_start(const char *const *args, size_t count) {
 
   /* Load the core library, then rebase it as the module `core` (see the end of
    * lib/core.tl), so redefining a core name in user code can't break it. */
-  V *forms, *r;
-  if (!read_string_forms(core, &forms)) return 0;
-  if (!protect(run_form_list, forms, &r)) { set_error(errval); return 0; }
+  V *forms;
+  if (!read_string_forms(core, &forms) || !run_protected(run_form_list, forms)) return 0;
   intern("%core-forms")->sym.gval = forms;
-  if (!run_string("(%rebase-core)", NULL)) return 0;
+  if (!run_string("(%rebase-core)")) return 0;
   start_state = 1;
   return 1;
 }
@@ -211,25 +207,20 @@ static V *eval_c(void *form) { return eval_copy(form); }
 tau_val *tau_eval(tau_val *form) {
   if (!require_init(__func__)) return NULL;
   if (!form) { set_errorf("tau_eval: form is NULL"); return NULL; }
-  V *r;
-  if (!protect(eval_c, form, &r)) { set_error(errval); return NULL; }
-  if (r->t == T_RECUR) { set_errorf("recur used outside a function or loop"); return NULL; }
+  V *r = run_protected(eval_c, form);
+  if (r && r->t == T_RECUR) { set_errorf("recur used outside a function or loop"); return NULL; }
   return r;
 }
 tau_val *tau_eval_string(const char *src) {
   if (!require_init(__func__)) return NULL;
-  V *r = NULL;
-  return run_string(src, &r) ? r : NULL;
+  return run_string(src);
 }
 tau_val *tau_load_file(const char *path) {
   if (!require_init(__func__)) return NULL;
   if (!path) { set_errorf("tau_load_file: path is NULL"); return NULL; }
   FILE *f = fopen(path, "r");
   if (!f) { set_errorf("cannot open %s", path); return NULL; }
-  V *r = NULL;
-  int ok = run_stream(f, &r);
-  fclose(f);
-  return ok ? r : NULL;
+  return run_file(f);
 }
 
 typedef struct { V *fn, *args; } ApplyCtx;
@@ -238,9 +229,7 @@ tau_val *tau_apply(tau_val *fn, tau_val *args) {
   if (!require_init(__func__)) return NULL;
   if (!fn) { set_errorf("tau_apply: fn is NULL"); return NULL; }
   ApplyCtx x = {fn, args ? args : NIL};
-  V *r;
-  if (!protect(apply_c, &x, &r)) { set_error(errval); return NULL; }
-  return r;
+  return run_protected(apply_c, &x);
 }
 tau_val *tau_call(tau_val *fn, size_t argc, tau_val *const *argv) {
   if (!require_init(__func__)) return NULL;
